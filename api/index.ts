@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import app from '../server.ts';
+import app from '../server.js';
 
 // Route every API request through one Vercel Node.js Function while restoring
 // the original path before Tinyhttp performs route matching.
