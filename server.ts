@@ -1,0 +1,748 @@
+import path from 'node:path';
+import dotenv from 'dotenv';
+import { App } from '@tinyhttp/app';
+import { json } from 'milliparsec';
+import { parse as parseCookies } from '@tinyhttp/cookie';
+import { serialize } from '@tinyhttp/cookie';
+import sirv from 'sirv';
+import { GoogleGenAI } from '@google/genai';
+import {
+  SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  consumeOAuthState,
+  createOAuthState,
+  deleteSessionEntry,
+  getRedirectUri,
+  isAllowedRequestOrigin,
+  renderOAuthCallbackHtml,
+  saveSessionEntry,
+} from './server/oauthHelpers.ts';
+import {
+  CURATED_NICHE_GENRES,
+  getUserAccessToken,
+  isSpotifyConfigured,
+  normalizeSpotifyTrack,
+  fetchPublicCatalogTracks,
+  spotifyApiFetch,
+} from './server/spotifyClient.ts';
+
+dotenv.config();
+
+const SPOTIFY_AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
+const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
+const SPOTIFY_SCOPES = [
+  'user-read-private',
+  'user-read-email',
+  'user-read-playback-state',
+  'user-modify-playback-state',
+  'user-read-currently-playing',
+  'user-library-read',
+  'user-top-read',
+  'playlist-read-private',
+].join(' ');
+
+const ai = new GoogleGenAI({
+  apiKey: process.env['GEMINI_API_KEY'],
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+});
+
+const app = new App();
+app.use(json({ payloadLimit: 4 * 1024 * 1024 }));
+app.use((req: any, _res: any, next: (err?: any) => void) => {
+  req.cookies = parseCookies(req.headers.cookie || '');
+  next();
+});
+
+const BASE_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'none' as const,
+  path: '/',
+};
+
+const STATE_COOKIE_BASE = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'none' as const,
+  path: '/auth/callback',
+};
+
+
+type CookieOptions = {
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: 'none' | 'lax' | 'strict';
+  path?: string;
+  maxAge?: number;
+};
+
+function appendSetCookie(res: any, value: string): void {
+  const current = res.getHeader('Set-Cookie');
+  const values = current ? (Array.isArray(current) ? current : [String(current)]) : [];
+  res.setHeader('Set-Cookie', [...values, value]);
+}
+
+function setCookie(res: any, name: string, value: string, options: CookieOptions): void {
+  const { maxAge, ...attributes } = options;
+  appendSetCookie(res, serialize(name, value, {
+    ...attributes,
+    ...(maxAge === undefined ? {} : { maxAge: Math.floor(maxAge / 1000) }),
+  }));
+}
+
+function clearCookie(res: any, name: string, options: CookieOptions): void {
+  setCookie(res, name, '', { ...options, maxAge: 0 });
+}
+
+function isElevenLabsConfigured(): boolean {
+  return Boolean(process.env['ELEVENLABS_API_KEY']);
+}
+
+function isGeminiConfigured(): boolean {
+  return Boolean(process.env['GEMINI_API_KEY']);
+}
+
+function getCallbackUrls() {
+  const redirectUri = getRedirectUri('/auth/callback');
+  return { redirectUri };
+}
+
+function isValidVoiceId(value: string): boolean {
+  return /^[a-zA-Z0-9_-]{8,64}$/.test(value);
+}
+
+// ---------- OAuth 2.0 (Spotify) ----------
+
+app.get('/api/auth/url', (_req, res) => {
+  const clientId = process.env['SPOTIFY_CLIENT_ID'];
+  if (!clientId || !process.env['SPOTIFY_CLIENT_SECRET']) {
+    res.status(503).json({
+      error: 'SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET must be set in Settings > Secrets.',
+      code: 'SPOTIFY_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const { state, nonce } = createOAuthState();
+  setCookie(res, STATE_COOKIE_NAME, nonce, {
+    ...STATE_COOKIE_BASE,
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: 'code',
+    redirect_uri: getRedirectUri('/auth/callback'),
+    scope: SPOTIFY_SCOPES,
+    state,
+    show_dialog: 'true',
+  });
+
+  res.json({ url: `${SPOTIFY_AUTHORIZE_URL}?${params.toString()}` });
+});
+
+const spotifyOAuthCallback = async (req: any, res: any) => {
+  const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+  const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+  const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+  const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+  clearCookie(res, STATE_COOKIE_NAME, STATE_COOKIE_BASE);
+
+  if (error || !code || !consumeOAuthState(state, stateNonce)) {
+    res.status(400).setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(false, error || 'Invalid or expired OAuth state'));
+    return;
+  }
+
+  const clientId = process.env['SPOTIFY_CLIENT_ID'] || '';
+  const clientSecret = process.env['SPOTIFY_CLIENT_SECRET'] || '';
+  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+
+  try {
+    const tokenResp = await fetch(SPOTIFY_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: getRedirectUri('/auth/callback'),
+      }),
+    });
+
+    const tokenData = (await tokenResp.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+      error?: string;
+      error_description?: string;
+    };
+
+    if (!tokenResp.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
+    }
+
+    const sessionCookie = saveSessionEntry('', {
+      accessToken: tokenData.access_token,
+      refreshToken: tokenData.refresh_token,
+      tokenExpiresAt: Date.now() + (tokenData.expires_in ?? 3600) * 1000,
+    });
+
+    setCookie(res, SESSION_COOKIE_NAME, sessionCookie, {
+      ...BASE_COOKIE_OPTIONS,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(true));
+  } catch (err) {
+    console.error('Spotify OAuth callback error:', err);
+    res.status(500).setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(false, 'Spotify token exchange failed'));
+  }
+};
+app.get('/auth/callback', spotifyOAuthCallback);
+app.get('/auth/callback/', spotifyOAuthCallback);
+app.get('/api/auth/callback', spotifyOAuthCallback);
+app.get('/api/auth/callback/', spotifyOAuthCallback);
+
+app.get('/api/auth/status', async (req, res) => {
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const userToken = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  let profile: { id: string; displayName: string; product?: string; avatar?: string } | null = null;
+
+  if (userToken) {
+    try {
+      const me = await spotifyApiFetch<{
+        id: string;
+        display_name?: string;
+        product?: string;
+        images?: Array<{ url: string }>;
+      }>('/me', userToken);
+      profile = {
+        id: me.id,
+        displayName: me.display_name || me.id,
+        product: me.product,
+        avatar: me.images?.[0]?.url,
+      };
+    } catch {
+      profile = null;
+    }
+  }
+
+  res.json({
+    connected: Boolean(userToken),
+    profile,
+    spotifyConfigured: isSpotifyConfigured(),
+    elevenLabsConfigured: isElevenLabsConfigured(),
+    geminiConfigured: isGeminiConfigured(),
+    ...getCallbackUrls(),
+  });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  deleteSessionEntry(sid);
+  clearCookie(res, SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+  res.json({ ok: true });
+});
+
+// ---------- Spotify Catalog & Library ----------
+
+app.get('/api/spotify/categories', async (_req, res) => {
+  res.json({
+    categories: CURATED_NICHE_GENRES,
+    spotifyConfigured: isSpotifyConfigured(),
+  });
+});
+
+app.get('/api/spotify/category/:id/tracks', async (req, res) => {
+  const category = CURATED_NICHE_GENRES.find((c) => c.id === req.params['id']);
+  if (!category) {
+    res.status(404).json({ error: 'Genre not found.', tracks: [] });
+    return;
+  }
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!token) {
+    res.status(401).json({ error: 'Connect Spotify from the top bar to browse Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [] });
+    return;
+  }
+  try {
+    const params = new URLSearchParams({ q: category.query, type: 'track', limit: '24' });
+    const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
+    const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t, category.name));
+    res.json({ category, tracks, provider: 'spotify' });
+  } catch (err: any) {
+    console.error('Spotify category tracks error:', err?.message || err);
+    res.status(502).json({ error: 'Spotify could not load this genre right now. Please try again.', tracks: [] });
+  }
+});
+
+app.get('/api/spotify/search', async (req, res) => {
+  const q = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
+  const limitRaw = Number(req.query['limit'] || 24);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 40) : 24;
+  if (!q) {
+    res.json({ tracks: [], artists: [], provider: 'spotify' });
+    return;
+  }
+  const allowCatalogFallback = req.query['catalogFallback'] === '1';
+  const searchLocalCatalog = async () => {
+    const catalog = await fetchPublicCatalogTracks(q, limit);
+    res.json({ query: q, tracks: catalog.tracks, artists: catalog.artists, provider: 'catalog' });
+  };
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!token) {
+    if (allowCatalogFallback) {
+      try { await searchLocalCatalog(); } catch (err: any) {
+        console.error('Local catalog search error:', err?.message || err);
+        res.status(502).json({ error: 'Local music catalog search failed. Please try again.', tracks: [], artists: [], provider: 'catalog' });
+      }
+      return;
+    }
+    res.status(401).json({ error: 'Connect Spotify from the top bar to search Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [], artists: [], provider: 'spotify' });
+    return;
+  }
+  try {
+    const params = new URLSearchParams({ q, type: 'track,artist', limit: String(limit) });
+    const data = await spotifyApiFetch<{ tracks?: { items?: any[] }; artists?: { items?: any[] } }>(`/search?${params.toString()}`, token);
+    const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t));
+    const artists = (data.artists?.items || []).slice(0, 6).map((artist) => ({
+      id: artist.id,
+      name: artist.name,
+      genres: (artist.genres || []).slice(0, 3),
+      image: artist.images?.[0]?.url || null,
+      followers: artist.followers?.total || 0,
+      spotifyUrl: artist.external_urls?.spotify || `https://open.spotify.com/artist/${artist.id}`,
+    }));
+    res.json({ query: q, tracks, artists, provider: 'spotify' });
+  } catch (err: any) {
+    console.error('Spotify search error:', err?.message || err);
+    if (allowCatalogFallback) {
+      try { await searchLocalCatalog(); } catch (catalogErr: any) {
+        console.error('Local catalog fallback error:', catalogErr?.message || catalogErr);
+        res.status(502).json({ error: 'Spotify and local catalog search are unavailable right now.', tracks: [], artists: [], provider: 'catalog' });
+      }
+      return;
+    }
+    const status = typeof err?.status === 'number' ? err.status : 502;
+    const providerMessage = String(err?.message || '')
+      .replace(/^Spotify API \\d+:\\s*/, '')
+      .slice(0, 500);
+    res.status(status >= 400 && status <= 599 ? status : 502).json({
+      error: `Spotify search failed (${status}): ${providerMessage || 'No provider details returned.'}`,
+      tracks: [],
+      artists: [],
+      provider: 'spotify',
+    });
+  }
+});
+
+app.get('/api/spotify/popular', async (req, res) => {
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!token) {
+    res.status(401).json({ error: 'Connect Spotify from the top bar to load Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [], provider: 'spotify' });
+    return;
+  }
+  try {
+    // Use Spotify's public track search for the Popular page. The previous
+    // implementation called /me/top/tracks first; account-specific endpoint
+    // restrictions could fail the entire page before its fallback search ran.
+    const params = new URLSearchParams({ q: 'popular hits', type: 'track', limit: '40' });
+    const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
+    const tracks = (data.tracks?.items || [])
+      .filter((t) => t?.id)
+      .map((t) => normalizeSpotifyTrack(t, 'Popular on Spotify'))
+      .sort((x, y) => y.popularity - x.popularity);
+    res.json({ source: 'spotify_search', provider: 'spotify', tracks });
+  } catch (err: any) {
+    console.error('Spotify popular error:', err?.message || err);
+    const status = typeof err?.status === 'number' ? err.status : 502;
+    // Return Spotify's own safe error text (never the bearer token) so a 403
+    // can be distinguished from a missing scope, app restriction, or policy block.
+    const providerMessage = String(err?.message || '')
+      .replace(/^Spotify API \\d+:\\s*/, '')
+      .slice(0, 500);
+    res.status(status >= 400 && status <= 599 ? status : 502).json({
+      error: `Spotify popular request failed (${status}): ${providerMessage || 'No provider details returned.'}`,
+      tracks: [],
+      provider: 'spotify',
+    });
+  }
+});
+
+app.get('/api/spotify/library', async (req, res) => {
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const userToken = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!userToken) {
+    res.status(401).json({
+      error: 'Connect your Spotify account to view your saved library.',
+      code: 'SPOTIFY_AUTH_REQUIRED',
+      tracks: [],
+      playlists: [],
+    });
+    return;
+  }
+
+  try {
+    const [savedData, playlistData] = await Promise.all([
+      spotifyApiFetch<{ items?: Array<{ track?: any }> }>('/me/tracks?limit=30', userToken),
+      spotifyApiFetch<{ items?: any[] }>('/me/playlists?limit=12', userToken),
+    ]);
+
+    const tracks = (savedData.items || [])
+      .map((entry) => entry.track)
+      .filter((t) => t && t.id)
+      .map((t) => normalizeSpotifyTrack(t, 'Saved Library'));
+
+    const playlists = (playlistData.items || [])
+      .filter((p) => p && p.id)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description || '',
+        image: p.images?.[0]?.url || null,
+        trackCount: p.tracks?.total || 0,
+        spotifyUrl: p.external_urls?.spotify || `https://open.spotify.com/playlist/${p.id}`,
+      }));
+
+    res.json({ tracks, playlists });
+  } catch (err: any) {
+    console.error('Spotify library error:', err?.message || err);
+    res.status(502).json({
+      error: err?.message || 'Unable to load your Spotify library.',
+      tracks: [],
+      playlists: [],
+    });
+  }
+});
+
+app.post('/api/spotify/playback/play', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  const uri = typeof req.body?.uri === 'string' ? req.body.uri.trim() : '';
+  if (!uri.startsWith('spotify:track:')) {
+    res.status(400).json({ error: 'Invalid track URI.' });
+    return;
+  }
+
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const userToken = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!userToken) {
+    res.json({ mode: 'embed', reason: 'Not connected to Spotify account' });
+    return;
+  }
+
+  try {
+    await spotifyApiFetch('/me/player/play', userToken, {
+      method: 'PUT',
+      body: JSON.stringify({ uris: [uri] }),
+    });
+    res.json({ mode: 'spotify_connect' });
+  } catch (err: any) {
+    res.json({
+      mode: 'embed',
+      reason:
+        err?.status === 404
+          ? 'No active Spotify device found — using built-in Spotify player.'
+          : err?.status === 403
+            ? 'Spotify Connect requires Premium — using built-in Spotify player.'
+            : 'Using built-in Spotify player.',
+    });
+  }
+});
+
+// ---------- ElevenLabs Voice Interpreter Compatibility ----------
+
+app.get('/api/elevenlabs/voices', async (_req, res) => {
+  if (!isElevenLabsConfigured()) {
+    res.json({
+      configured: false,
+      voices: [],
+    });
+    return;
+  }
+
+  try {
+    const resp = await fetch('https://api.elevenlabs.io/v1/voices', {
+      headers: { 'xi-api-key': process.env['ELEVENLABS_API_KEY'] || '' },
+    });
+    if (!resp.ok) {
+      throw new Error(`ElevenLabs voices error (${resp.status})`);
+    }
+    const data = (await resp.json()) as {
+      voices?: Array<{
+        voice_id: string;
+        name: string;
+        category?: string;
+        labels?: Record<string, string>;
+      }>;
+    };
+    const voices = (data.voices || []).slice(0, 20).map((v) => ({
+      id: v.voice_id,
+      name: v.name,
+      category: v.category || 'premade',
+      accent: v.labels?.['accent'] || '',
+      description: v.labels?.['description'] || v.labels?.['use_case'] || '',
+    }));
+    res.json({ configured: true, voices });
+  } catch (err: any) {
+    console.error('ElevenLabs voices error:', err?.message || err);
+    res.status(502).json({
+      configured: true,
+      error: err?.message || 'Unable to load ElevenLabs voices.',
+      voices: [],
+    });
+  }
+});
+
+app.post('/api/elevenlabs/tts', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 800) : '';
+  const requestedVoiceId = typeof req.body?.voiceId === 'string' ? req.body.voiceId.trim() : '';
+
+  if (!text) {
+    res.status(400).json({ error: 'Text is required for speech synthesis.' });
+    return;
+  }
+
+  if (!isElevenLabsConfigured()) {
+    res.status(503).json({
+      error: 'ELEVENLABS_API_KEY is not configured in Settings > Secrets.',
+      code: 'ELEVENLABS_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const defaultVoice =
+    process.env['ELEVENLABS_VOICE_ID']?.trim() || 'EXAVITQu4vr4xnSDxMaL'; // Sarah (multilingual)
+  const voiceId = isValidVoiceId(requestedVoiceId) ? requestedVoiceId : defaultVoice;
+
+  try {
+    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': process.env['ELEVENLABS_API_KEY'] || '',
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify({
+        text,
+        model_id: 'eleven_multilingual_v2',
+        voice_settings: {
+          stability: 0.45,
+          similarity_boost: 0.78,
+          style: 0.25,
+          use_speaker_boost: true,
+        },
+      }),
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`ElevenLabs TTS (${resp.status}): ${errBody.slice(0, 240)}`);
+    }
+
+    const arrayBuffer = await resp.arrayBuffer();
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err: any) {
+    console.error('ElevenLabs TTS error:', err?.message || err);
+    res.status(502).json({ error: err?.message || 'ElevenLabs speech synthesis failed.' });
+  }
+});
+
+app.post('/api/elevenlabs/stt', async (req, res) => {
+  const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : '';
+  const mimeType =
+    typeof req.body?.mimeType === 'string' && req.body.mimeType.startsWith('audio/')
+      ? req.body.mimeType
+      : 'audio/webm';
+  const languageCode =
+    typeof req.body?.languageCode === 'string' ? req.body.languageCode.slice(0, 8) : '';
+
+  if (!audioBase64) {
+    res.status(400).json({ error: 'Audio data is required.' });
+    return;
+  }
+
+  if (!isElevenLabsConfigured()) {
+    res.status(503).json({
+      error: 'ELEVENLABS_API_KEY is not configured in Settings > Secrets.',
+      code: 'ELEVENLABS_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  try {
+    const buffer = Buffer.from(audioBase64, 'base64');
+    const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+    const formData = new FormData();
+    formData.append('model_id', 'scribe_v1');
+    if (languageCode) {
+      formData.append('language_code', languageCode.split('-')[0]);
+    }
+    const blob = new Blob([buffer], { type: mimeType });
+    formData.append('file', blob, `voice-command.${ext}`);
+
+    const resp = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+      method: 'POST',
+      headers: {
+        'xi-api-key': process.env['ELEVENLABS_API_KEY'] || '',
+      },
+      body: formData,
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      throw new Error(`ElevenLabs STT (${resp.status}): ${errBody.slice(0, 240)}`);
+    }
+
+    const data = (await resp.json()) as { text?: string; language_code?: string };
+    res.json({
+      text: (data.text || '').trim(),
+      detectedLanguage: data.language_code || languageCode,
+    });
+  } catch (err: any) {
+    console.error('ElevenLabs STT error:', err?.message || err);
+    res.status(502).json({ error: err?.message || 'ElevenLabs transcription failed.' });
+  }
+});
+
+// ---------- Local-Language Interpreter Brain (Gemini Interactions API) ----------
+
+app.post('/api/interpreter/command', async (req, res) => {
+  const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
+  const languageName =
+    typeof req.body?.languageName === 'string' ? req.body.languageName.trim() : 'English';
+  const languageCode =
+    typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim() : 'en-US';
+  const currentTrack =
+    req.body?.currentTrack && typeof req.body.currentTrack === 'object'
+      ? `${req.body.currentTrack.name || ''} by ${req.body.currentTrack.artists || ''}`
+      : 'None';
+
+  if (!transcript) {
+    res.status(400).json({ error: 'Transcript is required.' });
+    return;
+  }
+
+  if (!isGeminiConfigured()) {
+    res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      code: 'GEMINI_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const categorySummary = CURATED_NICHE_GENRES.map((c) => `${c.id}: ${c.name}`).join(', ');
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: `You are SoundRemix's multilingual music interpreter. Accept typed text and transcribed speech in any supported language (${languageName}, locale ${languageCode}). Understand the meaning, then map the instruction to one music action. The app must play music from the user's connected Spotify account; never suggest another music service or invent a track.
+Available genre categories: ${categorySummary}.
+Currently playing track: ${currentTrack}.
+
+Rules:
+- Always write responseText warmly and naturally in ${languageName} (keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech).
+- Provide englishTranslation with the clear English meaning of responseText.
+- For ANY request to play a song, songs by an artist, or music, choose action "play_search".
+- Preserve the exact artist or song identity in query. Prefer the artist's canonical name plus any title the user supplied; do not replace the requested artist with a similar artist, genre, cover, or unrelated popular track.
+- Example: Marathi "मला किशोर कुमार यांचं गाणं लाव" means play a Kishore Kumar song: action="play_search", query="Kishore Kumar".
+- If the user names only an artist, search that artist and let Spotify results provide tracks by that artist.
+- Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
+- For "open_category", pick the closest exact categoryId from the available list.
+- For playback controls ("pause", "resume", "next", "previous", "volume_up", "volume_down", "play_popular"), leave query/categoryId empty.`,
+      input: `User instruction (${languageName}): "${transcript}"`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            action: {
+              type: 'string',
+              enum: [
+                'play_search',
+                'open_category',
+                'play_popular',
+                'pause',
+                'resume',
+                'next',
+                'previous',
+                'volume_up',
+                'volume_down',
+                'explain_track',
+                'unknown',
+              ],
+            },
+            query: { type: 'string' },
+            categoryId: { type: 'string' },
+            responseText: { type: 'string' },
+            englishTranslation: { type: 'string' },
+          },
+          required: ['action', 'query', 'categoryId', 'responseText', 'englishTranslation'],
+        },
+      },
+    });
+
+    const rawJson = interaction.output_text?.trim() || '{}';
+    const parsed = JSON.parse(rawJson) as {
+      action: string;
+      query: string;
+      categoryId: string;
+      responseText: string;
+      englishTranslation: string;
+    };
+
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      ...parsed,
+    });
+  } catch (err: any) {
+    console.error('Interpreter command error:', err?.message || err);
+    res.status(502).json({
+      error: err?.message || 'Unable to interpret voice instruction.',
+    });
+  }
+});
+
+// ---------- Start Server ----------
+
+async function startServer() {
+  const port = Number(process.env['PORT'] || 3000);
+  if (process.env['NODE_ENV'] !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares as any);
+  } else {
+    app.use(sirv(path.resolve('dist'), { single: true, dev: false }) as any);
+  }
+
+  app.listen(port, () => {
+    console.log(`SoundBox server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+if (process.env['VERCEL'] !== '1') {
+  startServer();
+}
+
+export default app;

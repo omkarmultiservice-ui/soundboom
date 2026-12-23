@@ -1,0 +1,6 @@
+{
+  "name": "SoundBox",
+  "description": "Discover and play niche music from Spotify through a Bluetooth local-language voice interpreter powered by ElevenLabs.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
