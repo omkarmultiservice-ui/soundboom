@@ -530,13 +530,11 @@ export default function App() {
                   <p className="text-xs font-medium tracking-wide text-[#e2a45e]">
                     {selectedLanguage.nativeLabel} · Bluetooth Voice · Spotify Web API
                   </p>
-                  <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[#f3f2ee] max-w-xl">
-                    Niche music, guided in your own language.
+                  <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-[#f3f2ee] max-w-xl">
+                    Play your favorite spotify songs now !!!
                   </h1>
                   <p className="max-w-lg text-sm sm:text-[15px] leading-relaxed text-[#9b9a94]">
-                    Explore rare global genres and popular tracks straight from Spotify. Speak
-                    commands through your Bluetooth headset and hear instant responses in your local
-                    language via ElevenLabs.
+                    Use custom search or ask the interpreter in your own local language. Curated songs according to your preference right at your service in SoundBox.
                   </p>
                 </div>
 
