@@ -628,7 +628,7 @@ app.post('/api/elevenlabs/stt', async (req, res) => {
   }
 });
 
-// ---------- Local-Language Interpreter Brain (Ollama via secured Cloudflare Tunnel) ----------
+// ---------- Local-Language Interpreter Brain (Cloudflare Workers AI) ----------
 
 app.post('/api/interpreter/command', async (req, res) => {
   const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
