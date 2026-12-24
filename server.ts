@@ -682,7 +682,9 @@ Rules:
 - Write responseText warmly and naturally in ${languageName}; keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech.
 - Provide englishTranslation with the clear English meaning of responseText.
 - For any request to play a song, songs by an artist, or music, choose action "play_search".
-- Preserve the exact artist or song identity in query. Do not substitute a similar artist, genre, cover, or unrelated track.
+- Treat the transcript as speech-to-text output, which may contain phonetic misspellings, especially for artist names in Indian languages.
+- Correct an obvious speech-recognition misspelling to the well-known artist or song name when the surrounding words make the intended identity clear. For example, a Marathi request like “बका महाबेशकरची गाणी लावा” is an ASR error for “लता मंगेशकरची गाणी लावा”; set query to “Lata Mangeshkar”.
+- Preserve the intended artist or song identity in query. Do not substitute a similar artist, genre, cover, or unrelated track. If the name is genuinely ambiguous, ask a short clarification instead of guessing.
 - If the user names only an artist, search that artist.
 - Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
 - For "open_category", choose the closest exact categoryId from the available list.
