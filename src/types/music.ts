@@ -167,7 +167,7 @@ export interface InterpreterTurn {
   voiceEngine: 'elevenlabs' | 'browser' | 'text';
 }
 
-export type AppView = 'discover' | 'genres' | 'popular' | 'library' | 'interpreter';
+export type AppView = 'discover' | 'devotional' | 'concerts' | 'genres' | 'popular' | 'library' | 'interpreter';
 
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';
