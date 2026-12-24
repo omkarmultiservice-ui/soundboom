@@ -562,9 +562,14 @@ export default function App() {
                   <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[#f3f2ee] max-w-xl">
                     Niche music, guided in your own language.
                   </h1>
-                  <p className="max-w-lg text-sm sm:text-[15px] leading-relaxed text-[#9b9a94]">
-                    Play your favorite Spotify songs now using custom search or ask the interpreter in your own local language. Curated songs according to your preference right at your service in SoundBox.
+                  <div className="max-w-lg space-y-2">
+                  <p className="text-base sm:text-lg font-bold text-[#f3f2ee]">
+                    Play your favorite spotify songs now !!!
                   </p>
+                  <p className="text-sm sm:text-[15px] leading-relaxed text-[#9b9a94]">
+                    Use custom search or ask the interpreter in your own local language. Curated songs according to your preference right at your service in SoundBox.
+                  </p>
+                </div>
                 </div>
 
                 <div className="space-y-4">
