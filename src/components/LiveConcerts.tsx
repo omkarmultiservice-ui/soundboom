@@ -11,8 +11,6 @@ type ConcertMenu = (typeof CONCERT_PLAYLISTS)[number]['id'];
 interface YouTubePlayer {
   destroy: () => void;
   stopVideo: () => void;
-  pauseVideo: () => void;
-  getVideoData: () => { video_id?: string };
 }
 
 interface YouTubeApi {
@@ -24,7 +22,6 @@ interface YouTubeApi {
       playerVars: Record<string, string | number>;
       events: {
         onReady: (event: { target: YouTubePlayer }) => void;
-        onStateChange: (event: { target: YouTubePlayer; data: number }) => void;
       };
     },
   ) => YouTubePlayer;
@@ -101,8 +98,6 @@ export function LiveConcerts() {
 
     let cancelled = false;
     let player: YouTubePlayer | null = null;
-    let lastVideoId: string | null = null;
-
     loadYouTubeApi().then((youtube) => {
       if (cancelled || !playerHostRef.current) return;
 
@@ -122,19 +117,6 @@ export function LiveConcerts() {
               return;
             }
             playerRef.current = event.target;
-          },
-          onStateChange: (event) => {
-            // YouTube playlists automatically advance inside the same iframe.
-            // Stop as soon as a different concert starts, rather than allowing
-            // the next video to continue playing in the background.
-            if (event.data !== 1) return;
-            const videoId = event.target.getVideoData().video_id ?? null;
-            if (lastVideoId && videoId && videoId !== lastVideoId) {
-              event.target.pauseVideo();
-              event.target.stopVideo();
-              return;
-            }
-            if (videoId) lastVideoId = videoId;
           },
         },
       });
@@ -221,7 +203,7 @@ export function LiveConcerts() {
           <span aria-hidden="true">■</span>
           Stop concert
         </button>
-        <span className="text-xs text-[#77766f]">Playback stops when you leave this page, switch playlists, or the playlist advances to another concert.</span>
+        <span className="text-xs text-[#77766f]">Playback stops when you leave this page or switch playlists.</span>
       </div>
       <p className="text-xs text-[#77766f]">
         Choose a playlist above, then select a concert video using the playlist controls in the player.
