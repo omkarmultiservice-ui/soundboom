@@ -9,6 +9,7 @@ import {
 import { ArtworkImage } from './components/ArtworkImage';
 import { Header } from './components/Header';
 import { InterpreterConsole } from './components/InterpreterConsole';
+import { LiveConcerts } from './components/LiveConcerts';
 import { PlayerBar } from './components/PlayerBar';
 import { SetupNotice } from './components/SetupNotice';
 import { TrackList } from './components/TrackList';
@@ -532,6 +533,7 @@ export default function App() {
         {([
           { id: 'discover', label: 'Discover' },
           { id: 'devotional', label: 'Devotional & Old Marathi' },
+          { id: 'concerts', label: 'Live Concerts' },
           { id: 'genres', label: 'Genres' },
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
@@ -813,6 +815,9 @@ export default function App() {
             )}
           </div>
         )}
+
+        {/* ==================== LIVE CONCERTS VIEW ==================== */}
+        {activeView === 'concerts' && <LiveConcerts />}
 
         {/* ==================== GENRES VIEW ==================== */}
         {activeView === 'genres' && (
