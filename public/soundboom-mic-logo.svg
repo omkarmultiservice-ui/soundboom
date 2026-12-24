@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="mic" x1="28" y1="25" x2="100" y2="83" gradientUnits="userSpaceOnUse"><stop stop-color="#FFE600"/><stop offset=".28" stop-color="#FF4C9B"/><stop offset=".58" stop-color="#B521FF"/><stop offset="1" stop-color="#00D7FF"/></linearGradient>
+    <linearGradient id="stand" x1="34" y1="77" x2="96" y2="115" gradientUnits="userSpaceOnUse"><stop stop-color="#FF9B00"/><stop offset=".35" stop-color="#FF20B7"/><stop offset=".7" stop-color="#792CFF"/><stop offset="1" stop-color="#00D7FF"/></linearGradient>
+    <linearGradient id="waveL" x1="4" y1="42" x2="25" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#FFE600"/><stop offset="1" stop-color="#FF168B"/></linearGradient>
+    <linearGradient id="waveR" x1="102" y1="42" x2="124" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#00E6FF"/><stop offset="1" stop-color="#633BFF"/></linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-width="7">
+    <path d="M8 62V76" stroke="url(#waveL)"/><path d="M20 48V89" stroke="url(#waveL)"/><path d="M32 39V98" stroke="url(#waveL)"/>
+    <path d="M96 39V98" stroke="url(#waveR)"/><path d="M108 48V89" stroke="url(#waveR)"/><path d="M120 62V76" stroke="url(#waveR)"/>
+  </g>
+  <rect x="42" y="12" width="44" height="70" rx="22" fill="url(#mic)" stroke="#F7A7FF" stroke-opacity=".45" stroke-width="1.5"/>
+  <g stroke="#26102F" stroke-width="4.5" stroke-linecap="round"><path d="M53 32H75"/><path d="M51 44H77"/><path d="M51 56H77"/><path d="M53 68H75"/></g>
+  <path d="M33 61V68C33 85 46 98 64 98C82 98 95 85 95 68V61" stroke="url(#stand)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M64 98V111" stroke="url(#stand)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M48 114H80" stroke="url(#stand)" stroke-width="8" stroke-linecap="round"/>
+</svg>

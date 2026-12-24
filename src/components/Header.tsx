@@ -140,9 +140,10 @@ export function Header({
         <button
           type="button"
           onClick={() => onNavigate('discover')}
-          className="font-display text-xl font-semibold tracking-tight text-[#f3f2ee] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2a45e] rounded-sm"
+          className="flex items-center gap-2.5 font-display text-xl font-semibold tracking-tight text-[#f3f2ee] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2a45e] rounded-sm"
         >
-          SoundBox
+          <img src="/soundboom-mic-logo.svg" alt="" aria-hidden="true" className="h-9 w-9 shrink-0 object-contain" />
+          <span>SoundBox</span>
         </button>
 
         {/* Zone 2: Clean single-line text navigation links */}
