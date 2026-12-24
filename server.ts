@@ -5,7 +5,6 @@ import { json } from 'milliparsec';
 import { parse as parseCookies } from '@tinyhttp/cookie';
 import { serialize } from '@tinyhttp/cookie';
 import sirv from 'sirv';
-import { GoogleGenAI } from '@google/genai';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -40,11 +39,6 @@ const SPOTIFY_SCOPES = [
   'user-top-read',
   'playlist-read-private',
 ].join(' ');
-
-const ai = new GoogleGenAI({
-  apiKey: process.env['GEMINI_API_KEY'],
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
 
 const app = new App();
 app.use(json({ payloadLimit: 4 * 1024 * 1024 }));
@@ -98,8 +92,11 @@ function isElevenLabsConfigured(): boolean {
   return Boolean(process.env['ELEVENLABS_API_KEY']);
 }
 
-function isGeminiConfigured(): boolean {
-  return Boolean(process.env['GEMINI_API_KEY']);
+function isCloudflareAIConfigured(): boolean {
+  return Boolean(
+    process.env['CLOUDFLARE_ACCOUNT_ID']?.trim() &&
+    process.env['CLOUDFLARE_API_TOKEN']?.trim()
+  );
 }
 
 function getCallbackUrls() {
@@ -235,7 +232,7 @@ app.get('/api/auth/status', async (req, res) => {
     profile,
     spotifyConfigured: isSpotifyConfigured(),
     elevenLabsConfigured: isElevenLabsConfigured(),
-    geminiConfigured: isGeminiConfigured(),
+    cloudflareAIConfigured: isCloudflareAIConfigured(),
     ...getCallbackUrls(),
   });
 });
@@ -631,7 +628,7 @@ app.post('/api/elevenlabs/stt', async (req, res) => {
   }
 });
 
-// ---------- Local-Language Interpreter Brain (Gemini Interactions API) ----------
+// ---------- Local-Language Interpreter Brain (Ollama via secured Cloudflare Tunnel) ----------
 
 app.post('/api/interpreter/command', async (req, res) => {
   const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
@@ -649,98 +646,155 @@ app.post('/api/interpreter/command', async (req, res) => {
     return;
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isCloudflareAIConfigured()) {
     res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
-      code: 'GEMINI_NOT_CONFIGURED',
+      error: 'Configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Vercel environment variables.',
+      code: 'CLOUDFLARE_AI_NOT_CONFIGURED',
     });
     return;
   }
 
   const categorySummary = CURATED_NICHE_GENRES.map((c) => `${c.id}: ${c.name}`).join(', ');
+  const accountId = process.env['CLOUDFLARE_ACCOUNT_ID']!.trim();
+  const apiToken = process.env['CLOUDFLARE_API_TOKEN']!.trim();
+  const model = process.env['CLOUDFLARE_AI_MODEL']?.trim() || '@cf/zai-org/glm-4.7-flash';
 
   try {
-    const interaction = await ai.interactions.create({
-      // Use a stable, lightweight Gemini model by default. Override with GEMINI_MODEL in Vercel if needed.
-      model: process.env['GEMINI_MODEL']?.trim() || 'gemini-2.5-flash-lite',
-      system_instruction: `You are SoundRemix's multilingual music interpreter. Accept typed text and transcribed speech in any supported language (${languageName}, locale ${languageCode}). Understand the meaning, then map the instruction to one music action. The app must play music from the user's connected Spotify account; never suggest another music service or invent a track.
+    const cloudflareResponse = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: `You are SoundBoom's multilingual music interpreter. Understand typed text and transcribed speech in any language, especially ${languageName} (${languageCode}). Return exactly one valid JSON object with these fields:
+{"action":"play_search|open_category|play_popular|pause|resume|next|previous|volume_up|volume_down|explain_track|unknown","query":"string","categoryId":"string","responseText":"string","englishTranslation":"string"}
 Available genre categories: ${categorySummary}.
 Currently playing track: ${currentTrack}.
 
 Rules:
-- Always write responseText warmly and naturally in ${languageName} (keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech).
+- Write responseText warmly and naturally in ${languageName}; keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech.
 - Provide englishTranslation with the clear English meaning of responseText.
-- For ANY request to play a song, songs by an artist, or music, choose action "play_search".
-- Preserve the exact artist or song identity in query. Prefer the artist's canonical name plus any title the user supplied; do not replace the requested artist with a similar artist, genre, cover, or unrelated popular track.
-- Example: Marathi "मला किशोर कुमार यांचं गाणं लाव" means play a Kishore Kumar song: action="play_search", query="Kishore Kumar".
-- If the user names only an artist, search that artist and let Spotify results provide tracks by that artist.
+- For any request to play a song, songs by an artist, or music, choose action "play_search".
+- Treat the transcript as speech-to-text output, which may contain phonetic misspellings, especially for artist names in Indian languages.
+- Correct an obvious speech-recognition misspelling to the well-known artist or song name when the surrounding words make the intended identity clear. For example, a Marathi request like “बका महाबेशकरची गाणी लावा” is an ASR error for “लता मंगेशकरची गाणी लावा”; set query to “Lata Mangeshkar”.
+- Preserve the intended artist or song identity in query. Do not substitute a similar artist, genre, cover, or unrelated track. If the name is genuinely ambiguous, ask a short clarification instead of guessing.
+- If the user names only an artist, search that artist.
 - Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
-- For "open_category", pick the closest exact categoryId from the available list.
-- For playback controls ("pause", "resume", "next", "previous", "volume_up", "volume_down", "play_popular"), leave query/categoryId empty.`,
-      input: `User instruction (${languageName}): "${transcript}"`,
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            action: {
-              type: 'string',
-              enum: [
-                'play_search',
-                'open_category',
-                'play_popular',
-                'pause',
-                'resume',
-                'next',
-                'previous',
-                'volume_up',
-                'volume_down',
-                'explain_track',
-                'unknown',
-              ],
+- For "open_category", choose the closest exact categoryId from the available list.
+- For playback controls, leave query and categoryId empty.
+- Return exactly one compact JSON object and nothing else.
+- This is a machine-readable response. Never answer in ordinary prose, even when the user writes in Hindi, Marathi, Tamil, Telugu, Bengali, Spanish, French, Japanese, Korean, Portuguese, Arabic, or German.
+- Keep JSON keys and action values exactly as specified in English/ASCII. Put the user's language only inside responseText.
+- Do not include reasoning, analysis, markdown fences, prefixes, or explanations outside the JSON object.
+- Ensure all JSON strings are properly escaped.`,
             },
-            query: { type: 'string' },
-            categoryId: { type: 'string' },
-            responseText: { type: 'string' },
-            englishTranslation: { type: 'string' },
-          },
-          required: ['action', 'query', 'categoryId', 'responseText', 'englishTranslation'],
-        },
+            {
+              role: 'user',
+              content: `User instruction (${languageName}): "${transcript}"`,
+            },
+          ],
+          max_completion_tokens: 500,
+          temperature: 0,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        signal: AbortSignal.timeout(45000),
       },
-    });
+    );
 
-    const rawJson = interaction.output_text?.trim() || '{}';
-    const parsed = JSON.parse(rawJson) as {
-      action: string;
-      query: string;
-      categoryId: string;
-      responseText: string;
-      englishTranslation: string;
+    const cloudflareData = await cloudflareResponse.json() as any;
+
+    // Workers AI /ai/run responses differ by model and API version.
+    // Accept the documented chat-completion envelope and legacy text shapes.
+    const result = cloudflareData?.result;
+    const messageContent =
+      cloudflareData?.choices?.[0]?.message?.content ??
+      result?.choices?.[0]?.message?.content ??
+      cloudflareData?.result?.message?.content;
+    const contentText = typeof messageContent === 'string'
+      ? messageContent
+      : Array.isArray(messageContent)
+        ? messageContent.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('')
+        : '';
+    const rawModelText =
+      contentText ||
+      (typeof cloudflareData?.choices?.[0]?.message?.reasoning_content === 'string' ? cloudflareData.choices[0].message.reasoning_content : '') ||
+      (typeof result === 'string' ? result : '') ||
+      (typeof result?.response === 'string' ? result.response : '') ||
+      (typeof result?.output_text === 'string' ? result.output_text : '') ||
+      (typeof result?.text === 'string' ? result.text : '') ||
+      (typeof result?.choices?.[0]?.text === 'string' ? result.choices[0].text : '') ||
+      (typeof cloudflareData?.response === 'string' ? cloudflareData.response : '') ||
+      '';
+
+    if (!cloudflareResponse.ok || cloudflareData?.success === false || !rawModelText.trim()) {
+      const providerMessage = Array.isArray(cloudflareData?.errors)
+        ? cloudflareData.errors.map((item: any) => item?.message).filter(Boolean).join('; ')
+        : '';
+      const isLimited = cloudflareResponse.status === 429;
+      // Log only response structure, never prompts, tokens, or user content.
+      console.error('Cloudflare AI response shape:', {
+        status: cloudflareResponse.status,
+        success: cloudflareData?.success,
+        resultType: typeof result,
+        resultKeys: result && typeof result === 'object' ? Object.keys(result) : [],
+        topLevelKeys: cloudflareData && typeof cloudflareData === 'object' ? Object.keys(cloudflareData) : [],
+        providerMessage,
+      });
+      res.status(isLimited ? 429 : 502).json({
+        code: isLimited ? 'CLOUDFLARE_AI_LIMIT' : 'CLOUDFLARE_AI_RESPONSE_UNRECOGNIZED',
+        error: isLimited
+          ? 'SoundBoom has reached the current Cloudflare AI usage limit. Please try again later.'
+          : `Cloudflare returned HTTP ${cloudflareResponse.status}, but SoundBoom could not read the model response.`,
+      });
+      return;
+    }
+
+    const rawText = rawModelText.trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('Cloudflare AI returned an invalid response format.');
+
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      action?: string;
+      query?: string;
+      categoryId?: string;
+      responseText?: string;
+      englishTranslation?: string;
     };
+    const allowedActions = new Set([
+      'play_search', 'open_category', 'play_popular', 'pause', 'resume',
+      'next', 'previous', 'volume_up', 'volume_down', 'explain_track', 'unknown',
+    ]);
+    const action = allowedActions.has(String(parsed.action)) ? String(parsed.action) : 'unknown';
 
     res.json({
       transcript,
       languageCode,
       languageName,
-      ...parsed,
+      action,
+      query: typeof parsed.query === 'string' ? parsed.query.slice(0, 240) : '',
+      categoryId: typeof parsed.categoryId === 'string' ? parsed.categoryId.slice(0, 100) : '',
+      responseText: typeof parsed.responseText === 'string' ? parsed.responseText.slice(0, 500) : 'I could not understand that request. Please try again.',
+      englishTranslation: typeof parsed.englishTranslation === 'string' ? parsed.englishTranslation.slice(0, 500) : '',
     });
   } catch (err: any) {
-    console.error('Interpreter command error:', err?.message || err);
-    const status = Number(err?.status || err?.statusCode || 0);
-    const message = String(err?.message || '');
-    const isRateLimited = status === 429 || /RESOURCE_EXHAUSTED|rate.?limit|quota exceeded/i.test(message);
-    if (isRateLimited) {
-      res.status(429).json({
-        code: 'GEMINI_RATE_LIMITED',
-        error: 'The Gemini interpreter has reached its current API quota. Please try again after the reset, or configure a Gemini API model with available quota in GEMINI_MODEL / Google AI Studio.',
-      });
-      return;
-    }
-    res.status(502).json({
-      error: err?.message || 'Unable to interpret voice instruction.',
+    const detail = String(err?.message || err || 'Unknown interpreter error').slice(0, 300);
+    console.error('SoundBoom interpreter processing error:', detail);
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    const isJsonError = err instanceof SyntaxError;
+    res.status(timedOut ? 504 : 502).json({
+      code: timedOut ? 'CLOUDFLARE_AI_TIMEOUT' : isJsonError ? 'CLOUDFLARE_AI_INVALID_JSON' : 'CLOUDFLARE_AI_PROCESSING_ERROR',
+      error: timedOut
+        ? 'The music interpreter took too long to respond. Please try again.'
+        : isJsonError
+          ? 'Cloudflare returned text that SoundBoom could not interpret. Please try again.'
+          : `SoundBoom interpreter error: ${detail}`,
     });
   }
 });
