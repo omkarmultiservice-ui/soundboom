@@ -394,32 +394,26 @@ export default function App() {
       switch (payload.action) {
         case 'play_search': {
           if (payload.query) {
-            const results = await runSearch(payload.query, true);
-            // Always reveal the search result area, including its error state.
-            // Never leave a failed Spotify-only search hidden on the interpreter page.
-            setActiveView('discover');
-            if (interpreterPlaybackFeedbackRef.current) {
-              return interpreterPlaybackFeedbackRef.current;
-            }
+            // Interpret the local-language request as a search/filter instruction.
+            // Show matching songs below the interpreter; do not navigate away or autoplay.
+            const results = await runSearch(payload.query, false);
             if (results.length === 0) {
               return selectedLanguage.code === 'mr-IN'
-                ? 'Spotify कॅटलॉगमध्ये या विनंतीशी जुळणारे गाणे सापडले नाही.'
-                : 'No matching song was found in Spotify’s catalog.';
+                ? 'या विनंतीशी जुळणारी गाणी सापडली नाहीत. कृपया दुसऱ्या शब्दांत प्रयत्न करा.'
+                : 'I could not find matching songs. Please try describing the music differently.';
             }
+            return selectedLanguage.code === 'mr-IN'
+              ? `तुमच्या विनंतीशी जुळणारी ${results.length} गाणी खाली दाखवली आहेत.`
+              : `I found ${results.length} matching songs. They are shown below.`;
           }
           break;
         }
         case 'open_category': {
-          const found =
-            genres.find((g) => g.id === payload.categoryId) ||
-            genres.find((g) =>
-              g.name.toLowerCase().includes((payload.query || payload.categoryId).toLowerCase()),
-            );
-          if (found) {
-            await openGenre(found);
-          } else if (payload.query) {
-            await runSearch(payload.query, true);
-            setActiveView('discover');
+          const query = payload.query || genres.find((g) => g.id === payload.categoryId)?.query || '';
+          if (query) {
+            const results = await runSearch(query, false);
+            if (results.length === 0) return 'No matching songs were found. Try another music description.';
+            return `I found ${results.length} matching songs. They are shown below.`;
           }
           break;
         }
@@ -492,7 +486,7 @@ export default function App() {
         aria-label="Mobile"
         className="flex md:hidden items-center gap-1 overflow-x-auto border-b border-[rgba(243,242,238,0.08)] px-4 py-2"
       >
-        {(['discover', 'genres', 'popular', 'library', 'interpreter'] as AppView[]).map((view) => (
+        {(['discover', 'genres', 'popular', 'library'] as AppView[]).map((view) => (
           <button
             key={view}
             type="button"
@@ -575,11 +569,11 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-4 text-xs text-[#9b9a94]">
                     <button
                       type="button"
-                      onClick={() => setActiveView('interpreter')}
+                      onClick={() => setActiveView('discover')}
                       className="inline-flex items-center gap-1.5 font-medium text-[#f3f2ee] hover:text-[#e2a45e] transition-colors cursor-pointer"
                     >
                       <Mic className="h-3.5 w-3.5 text-[#e2a45e]" />
-                      Open Bluetooth Interpreter
+                      Use the voice interpreter below
                     </button>
                     <span aria-hidden="true">·</span>
                     <button
@@ -613,6 +607,32 @@ export default function App() {
                   className="absolute inset-0 bg-gradient-to-t from-[#0e0f12]/80 via-transparent to-transparent lg:bg-gradient-to-r lg:from-[#15171c]/60 lg:via-transparent lg:to-transparent"
                 />
               </div>
+            </section>
+
+            {/* Local-language interpreter stays on Discover; matching songs render immediately below it. */}
+            <section className="space-y-6">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">
+                  Discover music in your language
+                </h2>
+                <p className="mt-1 text-sm text-[#9b9a94]">
+                  Speak or type what you want to hear. Matching songs will appear directly below.
+                </p>
+              </div>
+              <InterpreterConsole
+                authStatus={authStatus}
+                selectedLanguage={selectedLanguage}
+                onLanguageChange={handleLanguageChange}
+                currentTrack={currentTrack}
+                onExecuteAction={handleExecuteInterpreterAction}
+                onAudioOutputChange={(deviceId, label) => {
+                  setAudioOutputId(deviceId);
+                  if (label) setBluetoothLabel(label);
+                }}
+                history={interpreterHistory}
+                onAddTurn={(turn) => setInterpreterHistory((prev) => [turn, ...prev].slice(0, 20))}
+                onClearHistory={() => setInterpreterHistory([])}
+              />
             </section>
 
             {/* Search Results Section */}
@@ -1026,23 +1046,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== INTERPRETER VIEW ==================== */}
-        {activeView === 'interpreter' && (
-          <InterpreterConsole
-            authStatus={authStatus}
-            selectedLanguage={selectedLanguage}
-            onLanguageChange={handleLanguageChange}
-            currentTrack={currentTrack}
-            onExecuteAction={handleExecuteInterpreterAction}
-            onAudioOutputChange={(deviceId, label) => {
-              setAudioOutputId(deviceId);
-              if (label) setBluetoothLabel(label);
-            }}
-            history={interpreterHistory}
-            onAddTurn={(turn) => setInterpreterHistory((prev) => [turn, ...prev].slice(0, 20))}
-            onClearHistory={() => setInterpreterHistory([])}
-          />
-        )}
+
       </main>
 
       <footer className="border-t border-[rgba(243,242,238,0.08)] py-6">
@@ -1079,7 +1083,7 @@ export default function App() {
         onNext={handleNext}
         onPrevious={handlePrevious}
         onVolumeChange={setVolume}
-        onOpenInterpreter={() => setActiveView('interpreter')}
+        onOpenInterpreter={() => setActiveView('discover')}
         onPlayingStateSync={setIsPlaying}
       />
     </div>
