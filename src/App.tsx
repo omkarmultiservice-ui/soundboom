@@ -563,9 +563,7 @@ export default function App() {
                     Niche music, guided in your own language.
                   </h1>
                   <p className="max-w-lg text-sm sm:text-[15px] leading-relaxed text-[#9b9a94]">
-                    Explore rare global genres and popular tracks straight from Spotify. Speak
-                    commands through your Bluetooth headset and hear instant responses in your local
-                    language via ElevenLabs.
+                    Play your favorite Spotify songs now using custom search or ask the interpreter in your own local language. Curated songs according to your preference right at your service in SoundBox.
                   </p>
                 </div>
 
