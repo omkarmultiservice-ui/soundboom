@@ -706,15 +706,24 @@ Rules:
     // Workers AI /ai/run responses differ by model and API version.
     // Accept the documented chat-completion envelope and legacy text shapes.
     const result = cloudflareData?.result;
+    const messageContent =
+      cloudflareData?.choices?.[0]?.message?.content ??
+      result?.choices?.[0]?.message?.content ??
+      cloudflareData?.result?.message?.content;
+    const contentText = typeof messageContent === 'string'
+      ? messageContent
+      : Array.isArray(messageContent)
+        ? messageContent.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('')
+        : '';
     const rawModelText =
-      (typeof result === 'string' ? result : undefined) ??
-      (typeof result?.response === 'string' ? result.response : undefined) ??
-      (typeof result?.output_text === 'string' ? result.output_text : undefined) ??
-      (typeof result?.text === 'string' ? result.text : undefined) ??
-      (typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : undefined) ??
-      (typeof result?.choices?.[0]?.text === 'string' ? result.choices[0].text : undefined) ??
-      (typeof cloudflareData?.response === 'string' ? cloudflareData.response : undefined) ??
-      (typeof cloudflareData?.choices?.[0]?.message?.content === 'string' ? cloudflareData.choices[0].message.content : undefined) ??
+      contentText ||
+      (typeof cloudflareData?.choices?.[0]?.message?.reasoning_content === 'string' ? cloudflareData.choices[0].message.reasoning_content : '') ||
+      (typeof result === 'string' ? result : '') ||
+      (typeof result?.response === 'string' ? result.response : '') ||
+      (typeof result?.output_text === 'string' ? result.output_text : '') ||
+      (typeof result?.text === 'string' ? result.text : '') ||
+      (typeof result?.choices?.[0]?.text === 'string' ? result.choices[0].text : '') ||
+      (typeof cloudflareData?.response === 'string' ? cloudflareData.response : '') ||
       '';
 
     if (!cloudflareResponse.ok || cloudflareData?.success === false || !rawModelText.trim()) {
