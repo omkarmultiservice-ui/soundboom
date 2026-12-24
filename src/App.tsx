@@ -418,10 +418,10 @@ export default function App() {
           break;
         }
         case 'play_popular': {
-          // Keep interpreter-driven discovery on the Discover dashboard.
-          const results = await runSearch('popular hits', false);
-          if (results.length === 0) return 'I could not find popular songs right now. Please try again.';
-          return `I found ${results.length} popular songs. They are shown below.`;
+          // Popular music belongs on its dedicated page, not in Discover search results.
+          setActiveView('popular');
+          await loadPopular();
+          return 'Opening the Popular page for you.';
         }
         case 'pause':
           setIsPlaying(false);
@@ -465,7 +465,6 @@ export default function App() {
     runSearch(searchInput);
   };
 
-  const featuredGenres = genres.slice(0, 5);
   const spotifyReady = Boolean(authStatus?.spotifyConfigured);
 
   return (
@@ -704,94 +703,6 @@ export default function App() {
               </section>
             )}
 
-            {/* Featured Niche Genre Categories */}
-            <section className="space-y-5">
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">
-                    Curated Genre Rooms
-                  </h2>
-                  <p className="mt-1 text-sm text-[#9b9a94]">
-                    Select a niche category to explore its Spotify tracks.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('genres')}
-                  className="text-xs font-medium text-[#e2a45e] hover:text-[#ebb474] cursor-pointer whitespace-nowrap"
-                >
-                  View all {genres.length}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                {featuredGenres.map((genre) => (
-                  <button
-                    key={genre.id}
-                    type="button"
-                    onClick={() => openGenre(genre)}
-                    className="group text-left rounded-xl border border-[rgba(243,242,238,0.08)] bg-[#15171c] overflow-hidden hover:border-[#e2a45e]/50 transition-colors cursor-pointer"
-                  >
-                    <div className="relative aspect-square w-full overflow-hidden bg-[#1c1f26]">
-                      <ArtworkImage
-                        src={genre.imageUrl}
-                        alt={genre.name}
-                        accentColor={genre.accentColor}
-                        label={genre.name}
-                        className="h-full w-full transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </div>
-                    <div className="p-4 space-y-1">
-                      <p className="font-display text-base font-medium text-[#f3f2ee] truncate">
-                        {genre.name}
-                      </p>
-                      <p className="text-xs text-[#9b9a94] truncate">{genre.region}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {/* Popular Tracks Preview */}
-            <section className="space-y-5">
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">
-                    {popularSource === 'your_top_tracks'
-                      ? 'Your Top Tracks on Spotify'
-                      : 'Popular Tracks on Spotify'}
-                  </h2>
-                  <p className="mt-1 text-sm text-[#9b9a94]">
-                    Click any song to play it inside SoundBox or on your Spotify device.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('popular')}
-                  className="text-xs font-medium text-[#e2a45e] hover:text-[#ebb474] cursor-pointer whitespace-nowrap"
-                >
-                  See all
-                </button>
-              </div>
-
-              {popularError && !loadingPopular ? (
-                <div className="rounded-xl border border-[rgba(243,242,238,0.08)] bg-[#15171c] px-6 py-8 text-sm text-[#9b9a94]">
-                  {popularError}
-                </div>
-              ) : (
-                <TrackList
-                  tracks={popularTracks.slice(0, 8)}
-                  currentTrack={currentTrack}
-                  isPlaying={isPlaying}
-                  onSelectTrack={handleSelectTrack}
-                  favoriteIds={favoriteIds}
-                  onToggleFavorite={handleToggleFavorite}
-                  loading={loadingPopular}
-                  emptyTitle="Popular tracks will load once Spotify is configured"
-                  emptyDescription="Set SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Settings > Secrets to pull live tracks."
-                />
-              )}
-            </section>
           </div>
         )}
 
