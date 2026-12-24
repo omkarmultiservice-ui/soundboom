@@ -661,7 +661,7 @@ app.post('/api/interpreter/command', async (req, res) => {
 
   try {
     const cloudflareResponse = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`,
       {
         method: 'POST',
         headers: {
@@ -669,6 +669,7 @@ app.post('/api/interpreter/command', async (req, res) => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          model,
           messages: [
             {
               role: 'system',
@@ -693,7 +694,7 @@ Rules:
               content: `User instruction (${languageName}): "${transcript}"`,
             },
           ],
-          max_tokens: 500,
+          max_completion_tokens: 500,
           temperature: 0.1,
         }),
         signal: AbortSignal.timeout(45000),
