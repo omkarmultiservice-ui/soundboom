@@ -273,7 +273,7 @@ app.get('/api/spotify/category/:id/tracks', async (req, res) => {
     return;
   }
   try {
-    const params = new URLSearchParams({ q: category.query, type: 'track', limit: '24' });
+    const params = new URLSearchParams({ q: category.query, type: 'track', limit: '10' });
     const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
     const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t, category.name));
     res.json({ category, tracks, provider: 'spotify' });
@@ -286,7 +286,7 @@ app.get('/api/spotify/category/:id/tracks', async (req, res) => {
 app.get('/api/spotify/search', async (req, res) => {
   const q = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
   const limitRaw = Number(req.query['limit'] || 24);
-  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 40) : 24;
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 10) : 10;
   if (!q) {
     res.json({ tracks: [], artists: [], provider: 'spotify' });
     return;
@@ -355,9 +355,22 @@ app.get('/api/spotify/popular', async (req, res) => {
     // Use Spotify's public track search for the Popular page. The previous
     // implementation called /me/top/tracks first; account-specific endpoint
     // restrictions could fail the entire page before its fallback search ran.
-    const params = new URLSearchParams({ q: 'popular hits', type: 'track', limit: '40' });
-    const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
-    const tracks = (data.tracks?.items || [])
+    // Spotify Development Mode currently accepts at most 10 results per
+    // /search request. Fetch four pages of 10 to retain a 40-track Popular list.
+    const pages = await Promise.all([0, 10, 20, 30].map(async (offset) => {
+      const params = new URLSearchParams({
+        q: 'popular hits',
+        type: 'track',
+        limit: '10',
+        offset: String(offset),
+      });
+      const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(
+        `/search?${params.toString()}`,
+        token,
+      );
+      return data.tracks?.items || [];
+    }));
+    const tracks = pages.flat()
       .filter((t) => t?.id)
       .map((t) => normalizeSpotifyTrack(t, 'Popular on Spotify'))
       .sort((x, y) => y.popularity - x.popularity);
