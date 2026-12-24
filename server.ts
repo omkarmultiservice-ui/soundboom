@@ -777,13 +777,17 @@ Rules:
       englishTranslation: typeof parsed.englishTranslation === 'string' ? parsed.englishTranslation.slice(0, 500) : '',
     });
   } catch (err: any) {
-    console.error('Cloudflare AI interpreter error:', err?.message || err);
+    const detail = String(err?.message || err || 'Unknown interpreter error').slice(0, 300);
+    console.error('SoundBoom interpreter processing error:', detail);
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    const isJsonError = err instanceof SyntaxError;
     res.status(timedOut ? 504 : 502).json({
-      code: timedOut ? 'CLOUDFLARE_AI_TIMEOUT' : 'CLOUDFLARE_AI_UNAVAILABLE',
+      code: timedOut ? 'CLOUDFLARE_AI_TIMEOUT' : isJsonError ? 'CLOUDFLARE_AI_INVALID_JSON' : 'CLOUDFLARE_AI_PROCESSING_ERROR',
       error: timedOut
         ? 'The music interpreter took too long to respond. Please try again.'
-        : 'Could not reach Cloudflare AI. Please try again shortly.',
+        : isJsonError
+          ? 'Cloudflare returned text that SoundBoom could not interpret. Please try again.'
+          : `SoundBoom interpreter error: ${detail}`,
     });
   }
 });
