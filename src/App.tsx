@@ -418,13 +418,10 @@ export default function App() {
           break;
         }
         case 'play_popular': {
-          setActiveView('popular');
-          if (popularTracks.length > 0) {
-            handleSelectTrack(popularTracks[0], popularTracks);
-          } else {
-            await loadPopular();
-          }
-          break;
+          // Keep interpreter-driven discovery on the Discover dashboard.
+          const results = await runSearch('popular hits', false);
+          if (results.length === 0) return 'I could not find popular songs right now. Please try again.';
+          return `I found ${results.length} popular songs. They are shown below.`;
         }
         case 'pause':
           setIsPlaying(false);
