@@ -700,31 +700,41 @@ Rules:
       },
     );
 
-    const cloudflareData = await cloudflareResponse.json() as {
-      success?: boolean;
-      errors?: Array<{ message?: string }>;
-      result?: {
-        response?: string;
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-    };
+    const cloudflareData = await cloudflareResponse.json() as any;
 
-    // Workers AI models can return either the legacy { response } shape or
-    // the chat-completions { choices[0].message.content } shape.
+    // Workers AI /ai/run responses differ by model and API version.
+    // Accept the documented chat-completion envelope and legacy text shapes.
+    const result = cloudflareData?.result;
     const rawModelText =
-      cloudflareData.result?.response ??
-      cloudflareData.result?.choices?.[0]?.message?.content ??
+      (typeof result === 'string' ? result : undefined) ??
+      (typeof result?.response === 'string' ? result.response : undefined) ??
+      (typeof result?.output_text === 'string' ? result.output_text : undefined) ??
+      (typeof result?.text === 'string' ? result.text : undefined) ??
+      (typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : undefined) ??
+      (typeof result?.choices?.[0]?.text === 'string' ? result.choices[0].text : undefined) ??
+      (typeof cloudflareData?.response === 'string' ? cloudflareData.response : undefined) ??
+      (typeof cloudflareData?.choices?.[0]?.message?.content === 'string' ? cloudflareData.choices[0].message.content : undefined) ??
       '';
 
-    if (!cloudflareResponse.ok || cloudflareData.success === false || !rawModelText.trim()) {
-      const providerMessage = cloudflareData.errors?.map((item) => item.message).filter(Boolean).join('; ');
+    if (!cloudflareResponse.ok || cloudflareData?.success === false || !rawModelText.trim()) {
+      const providerMessage = Array.isArray(cloudflareData?.errors)
+        ? cloudflareData.errors.map((item: any) => item?.message).filter(Boolean).join('; ')
+        : '';
       const isLimited = cloudflareResponse.status === 429;
-      console.error('Cloudflare AI request failed:', cloudflareResponse.status, providerMessage || 'Empty model response');
+      // Log only response structure, never prompts, tokens, or user content.
+      console.error('Cloudflare AI response shape:', {
+        status: cloudflareResponse.status,
+        success: cloudflareData?.success,
+        resultType: typeof result,
+        resultKeys: result && typeof result === 'object' ? Object.keys(result) : [],
+        topLevelKeys: cloudflareData && typeof cloudflareData === 'object' ? Object.keys(cloudflareData) : [],
+        providerMessage,
+      });
       res.status(isLimited ? 429 : 502).json({
-        code: isLimited ? 'CLOUDFLARE_AI_LIMIT' : 'CLOUDFLARE_AI_REQUEST_FAILED',
+        code: isLimited ? 'CLOUDFLARE_AI_LIMIT' : 'CLOUDFLARE_AI_RESPONSE_UNRECOGNIZED',
         error: isLimited
           ? 'SoundBoom has reached the current Cloudflare AI usage limit. Please try again later.'
-          : `Cloudflare AI request failed (${cloudflareResponse.status})${providerMessage ? `: ${providerMessage}` : '. Please check the Cloudflare AI token permissions and model access.'}`,
+          : `Cloudflare returned HTTP ${cloudflareResponse.status}, but SoundBoom could not read the model response.`,
       });
       return;
     }
