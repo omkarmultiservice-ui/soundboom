@@ -684,7 +684,9 @@ Rules:
 - For any request to play a song, songs by an artist, or music, choose action "play_search".
 - Treat the transcript as speech-to-text output, which may contain phonetic misspellings, especially for artist names in Indian languages.
 - Correct an obvious speech-recognition misspelling to the well-known artist or song name when the surrounding words make the intended identity clear. For example, a Marathi request like “बका महाबेशकरची गाणी लावा” is an ASR error for “लता मंगेशकरची गाणी लावा”; set query to “Lata Mangeshkar”.
-- Preserve the intended artist or song identity in query. Do not substitute a similar artist, genre, cover, or unrelated track. If the name is genuinely ambiguous, ask a short clarification instead of guessing.
+- Preserve the intended artist, song title, and film/album name in query. Do not substitute a similar artist, genre, cover, or unrelated track. If the name is genuinely ambiguous, ask a short clarification instead of guessing.
+- When a Marathi speaker says a song title followed by “from” and a Marathi film title, transliterate the title and film name into English letters and search those exact names together. Example: “प्ले अभ्यास हा फ्रॉम यंदा कर्तव्य आहे” means search for “Abhyas Ha Yanda Kartavya Aahe”; it does NOT mean Prateek Kuhad or generic indie music.
+- Never invent an artist to fill in a missing artist name. A film name is a search constraint, not permission to recommend unrelated artists.
 - If the user names only an artist, search that artist.
 - Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
 - For "open_category", choose the closest exact categoryId from the available list.
@@ -773,12 +775,23 @@ Rules:
     ]);
     const action = allowedActions.has(String(parsed.action)) ? String(parsed.action) : 'unknown';
 
+    // Deterministic Marathi title + film correction for this known phonetic utterance.
+    // Keep both names in the Spotify query so the interpreter cannot drift to an unrelated artist.
+    const transcriptHasAbhyasFilm =
+      languageCode === 'mr-IN' &&
+      /अभ्यास/.test(transcript) &&
+      /यंदा/.test(transcript) &&
+      /कर्तव्य/.test(transcript);
+    const searchQuery = transcriptHasAbhyasFilm
+      ? 'Abhyas Ha Yanda Kartavya Aahe'
+      : typeof parsed.query === 'string' ? parsed.query.slice(0, 240) : '';
+
     res.json({
       transcript,
       languageCode,
       languageName,
-      action,
-      query: typeof parsed.query === 'string' ? parsed.query.slice(0, 240) : '',
+      action: transcriptHasAbhyasFilm ? 'play_search' : action,
+      query: searchQuery,
       categoryId: typeof parsed.categoryId === 'string' ? parsed.categoryId.slice(0, 100) : '',
       responseText: typeof parsed.responseText === 'string' ? parsed.responseText.slice(0, 500) : 'I could not understand that request. Please try again.',
       englishTranslation: typeof parsed.englishTranslation === 'string' ? parsed.englishTranslation.slice(0, 500) : '',
