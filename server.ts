@@ -661,7 +661,8 @@ app.post('/api/interpreter/command', async (req, res) => {
 
   try {
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      // Use a stable, lightweight Gemini model by default. Override with GEMINI_MODEL in Vercel if needed.
+      model: process.env['GEMINI_MODEL']?.trim() || 'gemini-2.5-flash-lite',
       system_instruction: `You are SoundRemix's multilingual music interpreter. Accept typed text and transcribed speech in any supported language (${languageName}, locale ${languageCode}). Understand the meaning, then map the instruction to one music action. The app must play music from the user's connected Spotify account; never suggest another music service or invent a track.
 Available genre categories: ${categorySummary}.
 Currently playing track: ${currentTrack}.
@@ -728,6 +729,16 @@ Rules:
     });
   } catch (err: any) {
     console.error('Interpreter command error:', err?.message || err);
+    const status = Number(err?.status || err?.statusCode || 0);
+    const message = String(err?.message || '');
+    const isRateLimited = status === 429 || /RESOURCE_EXHAUSTED|rate.?limit|quota exceeded/i.test(message);
+    if (isRateLimited) {
+      res.status(429).json({
+        code: 'GEMINI_RATE_LIMITED',
+        error: 'The Gemini interpreter has reached its current API quota. Please try again after the reset, or configure a Gemini API model with available quota in GEMINI_MODEL / Google AI Studio.',
+      });
+      return;
+    }
     res.status(502).json({
       error: err?.message || 'Unable to interpret voice instruction.',
     });
