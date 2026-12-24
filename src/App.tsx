@@ -336,6 +336,12 @@ export default function App() {
   }, [fetchAuthStatus, fetchCategories, loadPopular]);
 
   useEffect(() => {
+    if (activeView !== 'concerts') {
+      window.dispatchEvent(new Event('soundboom:concert-pause'));
+    }
+  }, [activeView]);
+
+  useEffect(() => {
     if (activeView === 'popular' && popularTracks.length === 0) {
       loadPopular();
     }
