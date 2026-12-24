@@ -337,7 +337,7 @@ export default function App() {
 
   useEffect(() => {
     if (activeView !== 'concerts') {
-      window.dispatchEvent(new Event('soundboom:concert-pause'));
+      window.dispatchEvent(new Event('soundboom:concert-stop'));
     }
   }, [activeView]);
 
@@ -375,6 +375,7 @@ export default function App() {
 
   const handleSelectTrack = useCallback(
     async (track: Track, nextQueue: Track[]) => {
+      window.dispatchEvent(new Event('soundboom:concert-stop'));
       if (currentTrack?.id === track.id) {
         setIsPlaying((prev) => !prev);
         return;
@@ -406,6 +407,7 @@ export default function App() {
   );
 
   const handleNext = useCallback(() => {
+    window.dispatchEvent(new Event('soundboom:concert-stop'));
     if (!currentTrack || queue.length === 0) return;
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
     const next = queue[(idx + 1) % queue.length];
@@ -414,6 +416,7 @@ export default function App() {
   }, [currentTrack, queue]);
 
   const handlePrevious = useCallback(() => {
+    window.dispatchEvent(new Event('soundboom:concert-stop'));
     if (!currentTrack || queue.length === 0) return;
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
     const prev = queue[(idx - 1 + queue.length) % queue.length];
