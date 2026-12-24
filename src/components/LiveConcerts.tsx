@@ -11,6 +11,7 @@ type ConcertMenu = (typeof CONCERT_PLAYLISTS)[number]['id'];
 interface YouTubePlayer {
   destroy: () => void;
   stopVideo: () => void;
+  unloadModule: (moduleName: string) => void;
 }
 
 interface YouTubeApi {
@@ -22,6 +23,7 @@ interface YouTubeApi {
       playerVars: Record<string, string | number>;
       events: {
         onReady: (event: { target: YouTubePlayer }) => void;
+        onStateChange: (event: { target: YouTubePlayer; data: number }) => void;
       };
     },
   ) => YouTubePlayer;
@@ -109,6 +111,7 @@ export function LiveConcerts() {
           list: playlist.playlistId,
           rel: 0,
           playsinline: 1,
+          cc_load_policy: 0,
         },
         events: {
           onReady: (event) => {
@@ -117,6 +120,12 @@ export function LiveConcerts() {
               return;
             }
             playerRef.current = event.target;
+            // Explicitly unload captions when the player becomes ready.
+            event.target.unloadModule('captions');
+          },
+          onStateChange: (event) => {
+            // Re-apply on each video start so captions stay off as the playlist advances.
+            if (event.data === 1) event.target.unloadModule('captions');
           },
         },
       });
