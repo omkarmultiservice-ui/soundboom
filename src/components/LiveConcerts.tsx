@@ -11,6 +11,7 @@ type ConcertMenu = (typeof CONCERT_PLAYLISTS)[number]['id'];
 export function LiveConcerts() {
   const [selected, setSelected] = useState<ConcertMenu>('english');
   const [playerActive, setPlayerActive] = useState(true);
+  const [playerInstance, setPlayerInstance] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   // Unloading the embedded document is the reliable stop mechanism. It does not
@@ -48,7 +49,7 @@ export function LiveConcerts() {
             key={item.id}
             type="button"
             aria-pressed={selected === item.id}
-            onClick={() => { stopConcert(); setSelected(item.id); setPlayerActive(true); }}
+            onClick={() => { stopConcert(); setSelected(item.id); setPlayerInstance((value) => value + 1); setPlayerActive(true); }}
             className={`rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2a45e] ${
               selected === item.id
                 ? 'border-[#e2a45e] bg-[#e2a45e] text-[#0e0f12]'
@@ -64,7 +65,7 @@ export function LiveConcerts() {
         <div className="aspect-video w-full">
           {playerActive ? <iframe
             ref={iframeRef}
-            key={playlist.playlistId}
+            key={`${playlist.playlistId}-${playerInstance}`}
             title={playlist.label}
             src={`https://www.youtube-nocookie.com/embed/videoseries?list=${playlist.playlistId}&rel=0&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}
             className="h-full w-full"
