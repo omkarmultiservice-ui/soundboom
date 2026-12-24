@@ -687,7 +687,11 @@ Rules:
 - Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
 - For "open_category", choose the closest exact categoryId from the available list.
 - For playback controls, leave query and categoryId empty.
-- Return JSON only, without markdown fences or commentary.`,
+- Return exactly one compact JSON object and nothing else.
+- This is a machine-readable response. Never answer in ordinary prose, even when the user writes in Hindi, Marathi, Tamil, Telugu, Bengali, Spanish, French, Japanese, Korean, Portuguese, Arabic, or German.
+- Keep JSON keys and action values exactly as specified in English/ASCII. Put the user's language only inside responseText.
+- Do not include reasoning, analysis, markdown fences, prefixes, or explanations outside the JSON object.
+- Ensure all JSON strings are properly escaped.`,
             },
             {
               role: 'user',
@@ -695,7 +699,8 @@ Rules:
             },
           ],
           max_completion_tokens: 500,
-          temperature: 0.1,
+          temperature: 0,
+          chat_template_kwargs: { enable_thinking: false },
         }),
         signal: AbortSignal.timeout(45000),
       },
