@@ -54,7 +54,7 @@ export interface AuthStatus {
   spotifyConfigured: boolean;
   spotifyPremiumRequired?: boolean;
   elevenLabsConfigured: boolean;
-  ollamaConfigured: boolean;
+  cloudflareAIConfigured: boolean;
   redirectUri?: string;
 }
 
