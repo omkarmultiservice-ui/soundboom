@@ -92,11 +92,10 @@ function isElevenLabsConfigured(): boolean {
   return Boolean(process.env['ELEVENLABS_API_KEY']);
 }
 
-function isOllamaConfigured(): boolean {
+function isCloudflareAIConfigured(): boolean {
   return Boolean(
-    process.env['OLLAMA_BASE_URL']?.trim() &&
-    process.env['CF_ACCESS_CLIENT_ID']?.trim() &&
-    process.env['CF_ACCESS_CLIENT_SECRET']?.trim()
+    process.env['CLOUDFLARE_ACCOUNT_ID']?.trim() &&
+    process.env['CLOUDFLARE_API_TOKEN']?.trim()
   );
 }
 
@@ -233,7 +232,7 @@ app.get('/api/auth/status', async (req, res) => {
     profile,
     spotifyConfigured: isSpotifyConfigured(),
     elevenLabsConfigured: isElevenLabsConfigured(),
-    ollamaConfigured: isOllamaConfigured(),
+    cloudflareAIConfigured: isCloudflareAIConfigured(),
     ...getCallbackUrls(),
   });
 });
@@ -647,81 +646,83 @@ app.post('/api/interpreter/command', async (req, res) => {
     return;
   }
 
-  if (!isOllamaConfigured()) {
+  if (!isCloudflareAIConfigured()) {
     res.status(503).json({
-      error: 'Configure OLLAMA_BASE_URL, CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in Vercel environment variables.',
-      code: 'OLLAMA_NOT_CONFIGURED',
+      error: 'Configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Vercel environment variables.',
+      code: 'CLOUDFLARE_AI_NOT_CONFIGURED',
     });
     return;
   }
 
   const categorySummary = CURATED_NICHE_GENRES.map((c) => `${c.id}: ${c.name}`).join(', ');
-  const baseUrl = (process.env['OLLAMA_BASE_URL'] || '').trim().replace(/\/+$/, '');
-  const model = process.env['OLLAMA_MODEL']?.trim() || 'qwen3:4b';
+  const accountId = process.env['CLOUDFLARE_ACCOUNT_ID']!.trim();
+  const apiToken = process.env['CLOUDFLARE_API_TOKEN']!.trim();
+  const model = process.env['CLOUDFLARE_AI_MODEL']?.trim() || '@cf/zai-org/glm-4.7-flash';
 
   try {
-    const ollamaResponse = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'CF-Access-Client-Id': process.env['CF_ACCESS_CLIENT_ID'] || '',
-        'CF-Access-Client-Secret': process.env['CF_ACCESS_CLIENT_SECRET'] || '',
-      },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        format: 'json',
-        keep_alive: '10m',
-        messages: [
-          {
-            role: 'system',
-            content: `You are SoundBoom's multilingual music interpreter. Accept typed text and transcribed speech in any language, especially ${languageName} (${languageCode}). Understand the meaning and return exactly one JSON object matching this schema:
+    const cloudflareResponse = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${encodeURIComponent(model)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messages: [
+            {
+              role: 'system',
+              content: `You are SoundBoom's multilingual music interpreter. Understand typed text and transcribed speech in any language, especially ${languageName} (${languageCode}). Return exactly one valid JSON object with these fields:
 {"action":"play_search|open_category|play_popular|pause|resume|next|previous|volume_up|volume_down|explain_track|unknown","query":"string","categoryId":"string","responseText":"string","englishTranslation":"string"}
 Available genre categories: ${categorySummary}.
 Currently playing track: ${currentTrack}.
 
 Rules:
-- Always write responseText warmly and naturally in ${languageName}; keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech.
+- Write responseText warmly and naturally in ${languageName}; keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech.
 - Provide englishTranslation with the clear English meaning of responseText.
-- For ANY request to play a song, songs by an artist, or music, choose action "play_search".
-- Preserve the exact artist or song identity in query. Prefer the artist's canonical name plus any title the user supplied; do not replace the requested artist with a similar artist, genre, cover, or unrelated popular track.
-- Example: Marathi "मला किशोर कुमार यांचं गाणं लाव" means action "play_search", query "Kishore Kumar".
-- If the user names only an artist, search that artist and let Spotify results provide tracks by that artist.
+- For any request to play a song, songs by an artist, or music, choose action "play_search".
+- Preserve the exact artist or song identity in query. Do not substitute a similar artist, genre, cover, or unrelated track.
+- If the user names only an artist, search that artist.
 - Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
-- For "open_category", pick the closest exact categoryId from the available list.
-- For playback controls ("pause", "resume", "next", "previous", "volume_up", "volume_down", "play_popular"), leave query and categoryId empty.
-- Return valid JSON only. Do not include markdown fences or additional commentary.`,
-          },
-          {
-            role: 'user',
-            content: `/no_think\nUser instruction (${languageName}): "${transcript}"`,
-          },
-        ],
-        options: { temperature: 0.1 },
-      }),
-      signal: AbortSignal.timeout(60000),
-    });
+- For "open_category", choose the closest exact categoryId from the available list.
+- For playback controls, leave query and categoryId empty.
+- Return JSON only, without markdown fences or commentary.`,
+            },
+            {
+              role: 'user',
+              content: `User instruction (${languageName}): "${transcript}"`,
+            },
+          ],
+          max_tokens: 500,
+          temperature: 0.1,
+        }),
+        signal: AbortSignal.timeout(45000),
+      },
+    );
 
-    if (!ollamaResponse.ok) {
-      const providerText = (await ollamaResponse.text()).slice(0, 400);
-      const status = ollamaResponse.status === 503 ? 503 : 502;
-      res.status(status).json({
-        code: ollamaResponse.status === 503 ? 'OLLAMA_BUSY' : 'OLLAMA_REQUEST_FAILED',
-        error: ollamaResponse.status === 503
-          ? 'The local interpreter is busy or unavailable. Please try again shortly.'
-          : `The local interpreter returned an error (${ollamaResponse.status}): ${providerText}`,
+    const cloudflareData = await cloudflareResponse.json() as {
+      success?: boolean;
+      errors?: Array<{ message?: string }>;
+      result?: { response?: string };
+    };
+
+    if (!cloudflareResponse.ok || !cloudflareData.success || !cloudflareData.result?.response) {
+      const providerMessage = cloudflareData.errors?.map((item) => item.message).filter(Boolean).join('; ');
+      const isLimited = cloudflareResponse.status === 429;
+      res.status(isLimited ? 429 : 502).json({
+        code: isLimited ? 'CLOUDFLARE_AI_LIMIT' : 'CLOUDFLARE_AI_REQUEST_FAILED',
+        error: isLimited
+          ? 'SoundBoom has reached the current Cloudflare AI usage limit. Please try again later.'
+          : `Cloudflare AI could not process this request${providerMessage ? `: ${providerMessage}` : '.'}`,
       });
       return;
     }
 
-    const result = await ollamaResponse.json() as {
-      message?: { content?: string };
-      error?: string;
-    };
-    const rawJson = result.message?.content?.trim() || '';
-    if (!rawJson) throw new Error(result.error || 'Ollama returned an empty response.');
+    const rawText = cloudflareData.result.response.trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('Cloudflare AI returned an invalid response format.');
 
-    const parsed = JSON.parse(rawJson) as {
+    const parsed = JSON.parse(jsonMatch[0]) as {
       action?: string;
       query?: string;
       categoryId?: string;
@@ -745,13 +746,13 @@ Rules:
       englishTranslation: typeof parsed.englishTranslation === 'string' ? parsed.englishTranslation.slice(0, 500) : '',
     });
   } catch (err: any) {
-    console.error('Ollama interpreter error:', err?.message || err);
+    console.error('Cloudflare AI interpreter error:', err?.message || err);
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
     res.status(timedOut ? 504 : 502).json({
-      code: timedOut ? 'OLLAMA_TIMEOUT' : 'OLLAMA_UNAVAILABLE',
+      code: timedOut ? 'CLOUDFLARE_AI_TIMEOUT' : 'CLOUDFLARE_AI_UNAVAILABLE',
       error: timedOut
-        ? 'The local interpreter took too long to respond. Please try again.'
-        : 'Could not reach the local interpreter. Check that Ollama and the secured Cloudflare Tunnel are running.',
+        ? 'The music interpreter took too long to respond. Please try again.'
+        : 'Could not reach Cloudflare AI. Please try again shortly.',
     });
   }
 });
