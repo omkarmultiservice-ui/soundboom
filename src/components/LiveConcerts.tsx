@@ -15,7 +15,7 @@ export function LiveConcerts() {
   return (
     <section className="space-y-7">
       <div>
-        <p className="text-xs font-medium tracking-wide text-[#e2a45e]">SOUNDBox · LIVE MUSIC</p>
+        <p className="text-xs font-medium tracking-wide text-[#e2a45e]">SOUNDBOOM · LIVE MUSIC</p>
         <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#f3f2ee]">
           Live Concerts
         </h1>
@@ -47,7 +47,7 @@ export function LiveConcerts() {
           <iframe
             key={playlist.playlistId}
             title={playlist.label}
-            src={`https://www.youtube-nocookie.com/embed/videoseries?list=${playlist.playlistId}&amp;rel=0`}
+            src={`https://www.youtube-nocookie.com/embed/videoseries?list=${playlist.playlistId}&rel=0`}
             className="h-full w-full"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             referrerPolicy="strict-origin-when-cross-origin"
