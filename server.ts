@@ -703,22 +703,33 @@ Rules:
     const cloudflareData = await cloudflareResponse.json() as {
       success?: boolean;
       errors?: Array<{ message?: string }>;
-      result?: { response?: string };
+      result?: {
+        response?: string;
+        choices?: Array<{ message?: { content?: string } }>;
+      };
     };
 
-    if (!cloudflareResponse.ok || !cloudflareData.success || !cloudflareData.result?.response) {
+    // Workers AI models can return either the legacy { response } shape or
+    // the chat-completions { choices[0].message.content } shape.
+    const rawModelText =
+      cloudflareData.result?.response ??
+      cloudflareData.result?.choices?.[0]?.message?.content ??
+      '';
+
+    if (!cloudflareResponse.ok || cloudflareData.success === false || !rawModelText.trim()) {
       const providerMessage = cloudflareData.errors?.map((item) => item.message).filter(Boolean).join('; ');
       const isLimited = cloudflareResponse.status === 429;
+      console.error('Cloudflare AI request failed:', cloudflareResponse.status, providerMessage || 'Empty model response');
       res.status(isLimited ? 429 : 502).json({
         code: isLimited ? 'CLOUDFLARE_AI_LIMIT' : 'CLOUDFLARE_AI_REQUEST_FAILED',
         error: isLimited
           ? 'SoundBoom has reached the current Cloudflare AI usage limit. Please try again later.'
-          : `Cloudflare AI could not process this request${providerMessage ? `: ${providerMessage}` : '.'}`,
+          : `Cloudflare AI request failed (${cloudflareResponse.status})${providerMessage ? `: ${providerMessage}` : '. Please check the Cloudflare AI token permissions and model access.'}`,
       });
       return;
     }
 
-    const rawText = cloudflareData.result.response.trim();
+    const rawText = rawModelText.trim();
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error('Cloudflare AI returned an invalid response format.');
 
