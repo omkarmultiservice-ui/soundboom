@@ -47,6 +47,9 @@ export default function App() {
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
+  const [featuredCollections, setFeaturedCollections] = useState<Array<{ title: string; subtitle: string; tracks: Track[] }>>([]);
+  const [loadingFeatured, setLoadingFeatured] = useState(true);
+
   const [popularTracks, setPopularTracks] = useState<Track[]>([]);
   const [popularSource, setPopularSource] = useState<string>('spotify_popular');
   const [loadingPopular, setLoadingPopular] = useState(false);
@@ -280,6 +283,32 @@ export default function App() {
     },
     [fetchAuthStatus],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    const collections = [
+      { title: 'Marathi Devotional & Bhakti', subtitle: 'Abhang, aarti and timeless devotional favourites', query: 'Marathi devotional bhajan abhang' },
+      { title: 'Sudhir Phadke Classics', subtitle: 'Beloved songs from the legendary Marathi singer and composer', query: 'Sudhir Phadke Marathi songs' },
+      { title: 'Lata Mangeshkar · Marathi Melodies', subtitle: 'Evergreen Marathi songs by Lata Mangeshkar', query: 'Lata Mangeshkar Marathi songs' },
+    ];
+    const loadFeatured = async () => {
+      try {
+        const results = await Promise.all(collections.map(async (collection) => {
+          const resp = await fetch(`/api/spotify/search?q=${encodeURIComponent(collection.query)}&limit=10&catalogFallback=1`, { credentials: 'include' });
+          if (!resp.ok) return { title: collection.title, subtitle: collection.subtitle, tracks: [] as Track[] };
+          const data = await resp.json() as { tracks?: Track[] };
+          return { title: collection.title, subtitle: collection.subtitle, tracks: data.tracks || [] };
+        }));
+        if (!cancelled) setFeaturedCollections(results.filter((item) => item.tracks.length > 0));
+      } catch {
+        if (!cancelled) setFeaturedCollections([]);
+      } finally {
+        if (!cancelled) setLoadingFeatured(false);
+      }
+    };
+    loadFeatured();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     fetchAuthStatus();
@@ -604,6 +633,26 @@ export default function App() {
                 />
               </div>
             </section>
+
+            {!searchQuery && (
+              <section className="space-y-8">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">A little Marathi music to begin</h2>
+                  <p className="mt-1 text-sm text-[#9b9a94]">A starting mix of devotional favourites and timeless Marathi voices.</p>
+                </div>
+                {loadingFeatured && featuredCollections.length === 0 && <p className="text-sm text-[#9b9a94]">Loading your Marathi music selection…</p>}
+                {featuredCollections.map((collection) => (
+                  <div key={collection.title} className="space-y-3">
+                    <div>
+                      <h3 className="font-display text-lg font-medium text-[#f3f2ee]">{collection.title}</h3>
+                      <p className="mt-1 text-xs text-[#9b9a94]">{collection.subtitle}</p>
+                    </div>
+                    <TrackList tracks={collection.tracks} currentTrack={currentTrack} isPlaying={isPlaying} onSelectTrack={handleSelectTrack} favoriteIds={favoriteIds} onToggleFavorite={handleToggleFavorite} />
+                  </div>
+                ))}
+                {!loadingFeatured && featuredCollections.length === 0 && <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi selections.</p>}
+              </section>
+            )}
 
             {/* Local-language interpreter stays on Discover; matching songs render immediately below it. */}
             <section className="space-y-6">
