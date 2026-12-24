@@ -5,7 +5,6 @@ import { json } from 'milliparsec';
 import { parse as parseCookies } from '@tinyhttp/cookie';
 import { serialize } from '@tinyhttp/cookie';
 import sirv from 'sirv';
-import { GoogleGenAI } from '@google/genai';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -40,11 +39,6 @@ const SPOTIFY_SCOPES = [
   'user-top-read',
   'playlist-read-private',
 ].join(' ');
-
-const ai = new GoogleGenAI({
-  apiKey: process.env['GEMINI_API_KEY'],
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
 
 const app = new App();
 app.use(json({ payloadLimit: 4 * 1024 * 1024 }));
@@ -98,8 +92,12 @@ function isElevenLabsConfigured(): boolean {
   return Boolean(process.env['ELEVENLABS_API_KEY']);
 }
 
-function isGeminiConfigured(): boolean {
-  return Boolean(process.env['GEMINI_API_KEY']);
+function isOllamaConfigured(): boolean {
+  return Boolean(
+    process.env['OLLAMA_BASE_URL']?.trim() &&
+    process.env['CF_ACCESS_CLIENT_ID']?.trim() &&
+    process.env['CF_ACCESS_CLIENT_SECRET']?.trim()
+  );
 }
 
 function getCallbackUrls() {
@@ -235,7 +233,7 @@ app.get('/api/auth/status', async (req, res) => {
     profile,
     spotifyConfigured: isSpotifyConfigured(),
     elevenLabsConfigured: isElevenLabsConfigured(),
-    geminiConfigured: isGeminiConfigured(),
+    ollamaConfigured: isOllamaConfigured(),
     ...getCallbackUrls(),
   });
 });
@@ -631,7 +629,7 @@ app.post('/api/elevenlabs/stt', async (req, res) => {
   }
 });
 
-// ---------- Local-Language Interpreter Brain (Gemini Interactions API) ----------
+// ---------- Local-Language Interpreter Brain (Ollama via secured Cloudflare Tunnel) ----------
 
 app.post('/api/interpreter/command', async (req, res) => {
   const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
@@ -649,98 +647,111 @@ app.post('/api/interpreter/command', async (req, res) => {
     return;
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isOllamaConfigured()) {
     res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
-      code: 'GEMINI_NOT_CONFIGURED',
+      error: 'Configure OLLAMA_BASE_URL, CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in Vercel environment variables.',
+      code: 'OLLAMA_NOT_CONFIGURED',
     });
     return;
   }
 
   const categorySummary = CURATED_NICHE_GENRES.map((c) => `${c.id}: ${c.name}`).join(', ');
+  const baseUrl = (process.env['OLLAMA_BASE_URL'] || '').trim().replace(/\/+$/, '');
+  const model = process.env['OLLAMA_MODEL']?.trim() || 'qwen3:4b';
 
   try {
-    const interaction = await ai.interactions.create({
-      // Use a stable, lightweight Gemini model by default. Override with GEMINI_MODEL in Vercel if needed.
-      model: process.env['GEMINI_MODEL']?.trim() || 'gemini-2.5-flash-lite',
-      system_instruction: `You are SoundRemix's multilingual music interpreter. Accept typed text and transcribed speech in any supported language (${languageName}, locale ${languageCode}). Understand the meaning, then map the instruction to one music action. The app must play music from the user's connected Spotify account; never suggest another music service or invent a track.
+    const ollamaResponse = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Access-Client-Id': process.env['CF_ACCESS_CLIENT_ID'] || '',
+        'CF-Access-Client-Secret': process.env['CF_ACCESS_CLIENT_SECRET'] || '',
+      },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: 'json',
+        keep_alive: '10m',
+        messages: [
+          {
+            role: 'system',
+            content: `You are SoundBoom's multilingual music interpreter. Accept typed text and transcribed speech in any language, especially ${languageName} (${languageCode}). Understand the meaning and return exactly one JSON object matching this schema:
+{"action":"play_search|open_category|play_popular|pause|resume|next|previous|volume_up|volume_down|explain_track|unknown","query":"string","categoryId":"string","responseText":"string","englishTranslation":"string"}
 Available genre categories: ${categorySummary}.
 Currently playing track: ${currentTrack}.
 
 Rules:
-- Always write responseText warmly and naturally in ${languageName} (keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech).
+- Always write responseText warmly and naturally in ${languageName}; keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech.
 - Provide englishTranslation with the clear English meaning of responseText.
 - For ANY request to play a song, songs by an artist, or music, choose action "play_search".
 - Preserve the exact artist or song identity in query. Prefer the artist's canonical name plus any title the user supplied; do not replace the requested artist with a similar artist, genre, cover, or unrelated popular track.
-- Example: Marathi "मला किशोर कुमार यांचं गाणं लाव" means play a Kishore Kumar song: action="play_search", query="Kishore Kumar".
+- Example: Marathi "मला किशोर कुमार यांचं गाणं लाव" means action "play_search", query "Kishore Kumar".
 - If the user names only an artist, search that artist and let Spotify results provide tracks by that artist.
 - Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
 - For "open_category", pick the closest exact categoryId from the available list.
-- For playback controls ("pause", "resume", "next", "previous", "volume_up", "volume_down", "play_popular"), leave query/categoryId empty.`,
-      input: `User instruction (${languageName}): "${transcript}"`,
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            action: {
-              type: 'string',
-              enum: [
-                'play_search',
-                'open_category',
-                'play_popular',
-                'pause',
-                'resume',
-                'next',
-                'previous',
-                'volume_up',
-                'volume_down',
-                'explain_track',
-                'unknown',
-              ],
-            },
-            query: { type: 'string' },
-            categoryId: { type: 'string' },
-            responseText: { type: 'string' },
-            englishTranslation: { type: 'string' },
+- For playback controls ("pause", "resume", "next", "previous", "volume_up", "volume_down", "play_popular"), leave query and categoryId empty.
+- Return valid JSON only. Do not include markdown fences or additional commentary.`,
           },
-          required: ['action', 'query', 'categoryId', 'responseText', 'englishTranslation'],
-        },
-      },
+          {
+            role: 'user',
+            content: `/no_think\nUser instruction (${languageName}): "${transcript}"`,
+          },
+        ],
+        options: { temperature: 0.1 },
+      }),
+      signal: AbortSignal.timeout(60000),
     });
 
-    const rawJson = interaction.output_text?.trim() || '{}';
-    const parsed = JSON.parse(rawJson) as {
-      action: string;
-      query: string;
-      categoryId: string;
-      responseText: string;
-      englishTranslation: string;
+    if (!ollamaResponse.ok) {
+      const providerText = (await ollamaResponse.text()).slice(0, 400);
+      const status = ollamaResponse.status === 503 ? 503 : 502;
+      res.status(status).json({
+        code: ollamaResponse.status === 503 ? 'OLLAMA_BUSY' : 'OLLAMA_REQUEST_FAILED',
+        error: ollamaResponse.status === 503
+          ? 'The local interpreter is busy or unavailable. Please try again shortly.'
+          : `The local interpreter returned an error (${ollamaResponse.status}): ${providerText}`,
+      });
+      return;
+    }
+
+    const result = await ollamaResponse.json() as {
+      message?: { content?: string };
+      error?: string;
     };
+    const rawJson = result.message?.content?.trim() || '';
+    if (!rawJson) throw new Error(result.error || 'Ollama returned an empty response.');
+
+    const parsed = JSON.parse(rawJson) as {
+      action?: string;
+      query?: string;
+      categoryId?: string;
+      responseText?: string;
+      englishTranslation?: string;
+    };
+    const allowedActions = new Set([
+      'play_search', 'open_category', 'play_popular', 'pause', 'resume',
+      'next', 'previous', 'volume_up', 'volume_down', 'explain_track', 'unknown',
+    ]);
+    const action = allowedActions.has(String(parsed.action)) ? String(parsed.action) : 'unknown';
 
     res.json({
       transcript,
       languageCode,
       languageName,
-      ...parsed,
+      action,
+      query: typeof parsed.query === 'string' ? parsed.query.slice(0, 240) : '',
+      categoryId: typeof parsed.categoryId === 'string' ? parsed.categoryId.slice(0, 100) : '',
+      responseText: typeof parsed.responseText === 'string' ? parsed.responseText.slice(0, 500) : 'I could not understand that request. Please try again.',
+      englishTranslation: typeof parsed.englishTranslation === 'string' ? parsed.englishTranslation.slice(0, 500) : '',
     });
   } catch (err: any) {
-    console.error('Interpreter command error:', err?.message || err);
-    const status = Number(err?.status || err?.statusCode || 0);
-    const message = String(err?.message || '');
-    const isRateLimited = status === 429 || /RESOURCE_EXHAUSTED|rate.?limit|quota exceeded/i.test(message);
-    if (isRateLimited) {
-      res.status(429).json({
-        code: 'GEMINI_RATE_LIMITED',
-        error: 'The Gemini interpreter has reached its current API quota. Please try again after the reset, or configure a Gemini API model with available quota in GEMINI_MODEL / Google AI Studio.',
-      });
-      return;
-    }
-    res.status(502).json({
-      error: err?.message || 'Unable to interpret voice instruction.',
+    console.error('Ollama interpreter error:', err?.message || err);
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    res.status(timedOut ? 504 : 502).json({
+      code: timedOut ? 'OLLAMA_TIMEOUT' : 'OLLAMA_UNAVAILABLE',
+      error: timedOut
+        ? 'The local interpreter took too long to respond. Please try again.'
+        : 'Could not reach the local interpreter. Check that Ollama and the secured Cloudflare Tunnel are running.',
     });
   }
 });
