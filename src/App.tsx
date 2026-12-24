@@ -634,26 +634,6 @@ export default function App() {
               </div>
             </section>
 
-            {!searchQuery && (
-              <section className="space-y-8">
-                <div>
-                  <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">A little Marathi music to begin</h2>
-                  <p className="mt-1 text-sm text-[#9b9a94]">A starting mix of devotional favourites and timeless Marathi voices.</p>
-                </div>
-                {loadingFeatured && featuredCollections.length === 0 && <p className="text-sm text-[#9b9a94]">Loading your Marathi music selection…</p>}
-                {featuredCollections.map((collection) => (
-                  <div key={collection.title} className="space-y-3">
-                    <div>
-                      <h3 className="font-display text-lg font-medium text-[#f3f2ee]">{collection.title}</h3>
-                      <p className="mt-1 text-xs text-[#9b9a94]">{collection.subtitle}</p>
-                    </div>
-                    <TrackList tracks={collection.tracks} currentTrack={currentTrack} isPlaying={isPlaying} onSelectTrack={handleSelectTrack} favoriteIds={favoriteIds} onToggleFavorite={handleToggleFavorite} />
-                  </div>
-                ))}
-                {!loadingFeatured && featuredCollections.length === 0 && <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi selections.</p>}
-              </section>
-            )}
-
             {/* Local-language interpreter stays on Discover; matching songs render immediately below it. */}
             <section className="space-y-6">
               <div>
@@ -679,6 +659,26 @@ export default function App() {
                 onClearHistory={() => setInterpreterHistory([])}
               />
             </section>
+
+            {!searchQuery && (
+              <section className="space-y-8">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">A little Marathi music to begin</h2>
+                  <p className="mt-1 text-sm text-[#9b9a94]">A starting mix of devotional favourites and timeless Marathi voices.</p>
+                </div>
+                {loadingFeatured && featuredCollections.length === 0 && <p className="text-sm text-[#9b9a94]">Loading your Marathi music selection…</p>}
+                {featuredCollections.map((collection) => (
+                  <div key={collection.title} className="space-y-3">
+                    <div>
+                      <h3 className="font-display text-lg font-medium text-[#f3f2ee]">{collection.title}</h3>
+                      <p className="mt-1 text-xs text-[#9b9a94]">{collection.subtitle}</p>
+                    </div>
+                    <TrackList tracks={collection.tracks} currentTrack={currentTrack} isPlaying={isPlaying} onSelectTrack={handleSelectTrack} favoriteIds={favoriteIds} onToggleFavorite={handleToggleFavorite} />
+                  </div>
+                ))}
+                {!loadingFeatured && featuredCollections.length === 0 && <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi selections.</p>}
+              </section>
+            )}
 
             {/* Search Results Section */}
             {(searchQuery || loadingSearch || searchError) && (
