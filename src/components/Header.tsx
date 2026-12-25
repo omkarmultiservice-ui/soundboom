@@ -15,10 +15,10 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'devotional', label: 'Devotional & Old Marathi' },
   { id: 'concerts', label: 'Live Concerts' },
   { id: 'youtube', label: 'Youtube Search' },
+  { id: 'shopping', label: 'Shopping' },
   { id: 'genres', label: 'Genres' },
   { id: 'popular', label: 'Popular' },
   { id: 'library', label: 'Library' },
-  { id: 'shopping', label: 'Shopping' },
 ];
 
 export function Header({
