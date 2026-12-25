@@ -58,6 +58,13 @@ interface YouTubeInterpreterConsoleProps {
   interpretEndpoint?: string;
   includeAutoLanguage?: boolean;
   allowCloudflareVoice?: boolean;
+  hideHeader?: boolean;
+  textPlaceholder?: string;
+  inputLabel?: string;
+  inputId?: string;
+  setupNoticeMessage?: string;
+  hideHistory?: boolean;
+  onTranscriptCaptured?: (transcript: string) => void;
 }
 
 const BT_PATTERN = /bluetooth|airpods|buds|headset|hands-free|wh-|wf-|bose|jabra|sony|beats|marshall|sennheiser|earphone|wireless/i;
@@ -91,13 +98,17 @@ export function YouTubeInterpreterConsole({
   interpretEndpoint = '/api/youtube/interpret',
   includeAutoLanguage = true,
   allowCloudflareVoice = true,
+  hideHeader = false,
+  textPlaceholder,
+  inputLabel,
+  inputId = 'interpreter-text-youtube',
+  setupNoticeMessage,
+  hideHistory = false,
+  onTranscriptCaptured,
 }: YouTubeInterpreterConsoleProps) {
   const languageOptions = includeAutoLanguage
     ? [AUTO_LANGUAGE, ...SUPPORTED_LANGUAGES]
     : SUPPORTED_LANGUAGES;
-  const serverSttAvailable = Boolean(
-    authStatus?.elevenLabsConfigured || (allowCloudflareVoice && authStatus?.cloudflareAIConfigured),
-  );
 
   const [inputs, setInputs] = useState<AudioDeviceOption[]>([]);
   const [outputs, setOutputs] = useState<AudioDeviceOption[]>([]);
@@ -152,20 +163,33 @@ export function YouTubeInterpreterConsole({
       setOutputs(outList);
 
       const btIn = inList.find((d) => d.likelyBluetooth);
-      if (btIn && !selectedInputId) {
-        setSelectedInputId(btIn.deviceId);
-        setBtDeviceName(btIn.label);
-      } else if (!selectedInputId && inList[0]) {
-        setSelectedInputId(inList[0].deviceId);
+      const inputStillExists = Boolean(
+        selectedInputId && inList.some((d) => d.deviceId === selectedInputId),
+      );
+      if (!inputStillExists) {
+        if (btIn) {
+          setSelectedInputId(btIn.deviceId);
+          setBtDeviceName(btIn.label);
+        } else {
+          setSelectedInputId(inList[0]?.deviceId || '');
+          setBtDeviceName(null);
+        }
       }
 
       const btOut = outList.find((d) => d.likelyBluetooth);
-      if (btOut && !selectedOutputId) {
-        setSelectedOutputId(btOut.deviceId);
-        onAudioOutputChange(btOut.deviceId, btOut.label);
-      } else if (!selectedOutputId && outList[0]) {
-        setSelectedOutputId(outList[0].deviceId);
-        onAudioOutputChange(outList[0].deviceId, btIn?.label || null);
+      const outputStillExists = Boolean(
+        selectedOutputId && outList.some((d) => d.deviceId === selectedOutputId),
+      );
+      if (!outputStillExists) {
+        if (btOut) {
+          setSelectedOutputId(btOut.deviceId);
+          onAudioOutputChange(btOut.deviceId, btOut.label);
+        } else if (outList[0]) {
+          setSelectedOutputId(outList[0].deviceId);
+          onAudioOutputChange(outList[0].deviceId, btIn?.label || null);
+        } else {
+          setSelectedOutputId('');
+        }
       }
     } catch {
       // Ignore enumeration errors before permission
@@ -347,10 +371,11 @@ export function YouTubeInterpreterConsole({
     async (transcriptText: string, meta?: { sttEngine?: string; detectedLanguage?: string }) => {
       const cleaned = transcriptText.trim();
       if (!cleaned) {
-        setError('No voice instruction was captured. Please try speaking again.');
+        setError('No speech was detected in the recording. Check your microphone volume and try speaking clearly for 2-3 seconds, or type your request below.');
         return;
       }
 
+      onTranscriptCaptured?.(cleaned);
       setProcessing(true);
       setError(null);
       try {
@@ -416,10 +441,29 @@ export function YouTubeInterpreterConsole({
     }
 
     try {
-      const constraints: MediaStreamConstraints = {
-        audio: selectedInputId ? { deviceId: { exact: selectedInputId } } : true,
-      };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      let stream: MediaStream;
+      if (selectedInputId && selectedInputId !== 'default') {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { deviceId: { exact: selectedInputId } },
+          });
+        } catch (deviceErr: any) {
+          if (
+            deviceErr?.name === 'NotFoundError' ||
+            deviceErr?.name === 'OverconstrainedError' ||
+            deviceErr?.name === 'DevicesNotFoundError'
+          ) {
+            // Selected mic/Bluetooth device disconnected or changed ID — fall back to system default mic automatically.
+            setSelectedInputId('');
+            setBtDeviceName(null);
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } else {
+            throw deviceErr;
+          }
+        }
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       streamRef.current = stream;
 
       // Refresh labels once mic permission is granted
@@ -467,9 +511,12 @@ export function YouTubeInterpreterConsole({
           }
           speechTranscriptRef.current = combined;
           setLiveTranscript(combined);
+          if (combined.trim()) {
+            onTranscriptCaptured?.(combined.trim());
+          }
         };
         rec.onerror = () => {
-          // ElevenLabs STT handles recording even if browser SpeechRecognition errors
+          // ElevenLabs Scribe / Cloudflare Whisper handles recording even if browser SpeechRecognition errors
         };
         try {
           rec.start();
@@ -479,19 +526,38 @@ export function YouTubeInterpreterConsole({
         }
       }
 
-      // Record audio for ElevenLabs Scribe STT
-      const recorder = new MediaRecorder(stream);
+      // Pick best supported audio recording MIME type across browsers
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const mimeType =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? preferredTypes.find((t) => MediaRecorder.isTypeSupported(t))
+          : undefined;
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' });
+
+        // Give browser SpeechRecognition a brief moment to emit its final result before stopping it.
+        const activeRec = recognitionRef.current;
+        if (activeRec) {
+          recognitionRef.current = null;
+          try {
+            activeRec.stop();
+          } catch {
+            // Ignore already stopped
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 350));
+        }
+
         stopMeterAndStream();
         setListening(false);
 
-        // Prefer ElevenLabs Scribe STT / Cloudflare Whisper if configured
-        if (serverSttAvailable && blob.size > 800) {
+        let sttErrorDetail = '';
+        // Always attempt server STT (ElevenLabs Scribe primary + Cloudflare Workers AI Whisper fallback)
+        if (blob.size > 150) {
           setProcessing(true);
           try {
             const audioBase64 = await blobToBase64(blob);
@@ -505,37 +571,57 @@ export function YouTubeInterpreterConsole({
                 languageCode: selectedLanguage.code,
               }),
             });
-            const sttData = (await sttResp.json()) as {
+            const sttData = (await sttResp.json().catch(() => ({}))) as {
               text?: string;
               detectedLanguage?: string;
               engine?: string;
               error?: string;
+              code?: string;
             };
-            if (sttResp.ok && sttData.text) {
-              await processTranscript(sttData.text, {
+            if (sttResp.ok && sttData.text?.trim()) {
+              await processTranscript(sttData.text.trim(), {
                 sttEngine: sttData.engine,
                 detectedLanguage: sttData.detectedLanguage,
               });
               return;
             }
+            if (sttData.error && sttData.code !== 'VOICE_STT_NOT_CONFIGURED') {
+              sttErrorDetail = sttData.error;
+            }
           } catch {
-            // Fall through to browser transcript if available
+            sttErrorDetail = 'Could not reach the voice transcription service.';
           }
           setProcessing(false);
         }
 
-        await processTranscript(speechTranscriptRef.current, { sttEngine: 'browser_speech' });
+        if (speechTranscriptRef.current.trim()) {
+          await processTranscript(speechTranscriptRef.current, { sttEngine: 'browser_speech' });
+          return;
+        }
+
+        if (sttErrorDetail) {
+          setError(sttErrorDetail);
+          return;
+        }
+
+        await processTranscript('', { sttEngine: 'browser_speech' });
       };
 
-      recorder.start(250);
+      recorder.start(200);
       setListening(true);
     } catch (err: any) {
       stopMeterAndStream();
       setListening(false);
+      setSelectedInputId('');
+      setBtDeviceName(null);
+      const isNotFound =
+        err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError';
       setError(
         err?.name === 'NotAllowedError'
           ? 'Microphone permission was denied. Allow microphone access to listen over Bluetooth.'
-          : err?.message || 'Unable to open selected audio input.',
+          : isNotFound
+            ? 'No active microphone was detected. Connect a microphone or Bluetooth headset and click Refresh Devices, or type your request below.'
+            : err?.message || 'Unable to open selected audio input.',
       );
     }
   };
@@ -543,6 +629,11 @@ export function YouTubeInterpreterConsole({
   const stopListening = () => {
     const rec = mediaRecorderRef.current;
     if (rec && rec.state !== 'inactive') {
+      try {
+        rec.requestData();
+      } catch {
+        // Ignore if unsupported
+      }
       rec.stop();
     } else {
       stopMeterAndStream();
@@ -561,18 +652,41 @@ export function YouTubeInterpreterConsole({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight leading-[1.08] text-[#f3f2ee] sm:text-5xl">
-            {title || 'Play your favorite You tube videos using Voice Search !!!'}
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#9b9a94]">
-            {description ||
-              'Use local language interpreter to play your favorite You tube videos.'}
-          </p>
-        </div>
+      {!hideHeader && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-display text-3xl font-bold tracking-tight leading-[1.08] text-[#f3f2ee] sm:text-5xl">
+              {title || 'Play your favorite You tube videos using Voice Search !!!'}
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#9b9a94]">
+              {description ||
+                'Use local language interpreter to play your favorite You tube videos.'}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleScanBluetooth}
+              className="inline-flex items-center gap-2 rounded-lg border border-[rgba(243,242,238,0.14)] bg-[#15171c] px-4 py-2 text-xs font-medium text-[#f3f2ee] hover:border-[#e2a45e]/60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Bluetooth className="h-3.5 w-3.5 text-[#e2a45e]" />
+              Pair Bluetooth
+            </button>
+            <button
+              type="button"
+              onClick={enumerateAudioDevices}
+              aria-label="Refresh audio devices"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[rgba(243,242,238,0.14)] bg-[#15171c] text-[#9b9a94] hover:text-[#f3f2ee] transition-colors cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {hideHeader && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={handleScanBluetooth}
@@ -590,12 +704,15 @@ export function YouTubeInterpreterConsole({
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
-      </div>
+      )}
 
       {(!authStatus?.elevenLabsConfigured || !authStatus?.cloudflareAIConfigured) && (
         <SetupNotice
           title="Enable enhanced voice features for full voice translation"
-          message="Enhanced multilingual speech capture, voice replies, and local-language query translation are available when voice services are configured. Browser speech capture and direct YouTube search work right away."
+          message={
+            setupNoticeMessage ||
+            'Enhanced multilingual speech capture, voice replies, and local-language query translation are available when voice services are configured. Browser speech capture and direct YouTube search work right away.'
+          }
           missingSecrets={[]}
         />
       )}
@@ -689,16 +806,16 @@ export function YouTubeInterpreterConsole({
 
           {/* Typed instruction fallback */}
           <form onSubmit={handleTypedSubmit} className="space-y-2.5 border-t border-[rgba(243,242,238,0.08)] pt-6">
-            <label htmlFor="interpreter-text-youtube" className="block text-xs font-medium text-[#9b9a94]">
-              Or type an instruction in {selectedLanguage.label}
+            <label htmlFor={inputId} className="block text-xs font-medium text-[#9b9a94]">
+              {inputLabel || `Or type an instruction in ${selectedLanguage.label}`}
             </label>
             <div className="flex items-center gap-2">
               <input
-                id="interpreter-text-youtube"
+                id={inputId}
                 type="text"
                 value={typedCommand}
                 onChange={(e) => setTypedCommand(e.target.value)}
-                placeholder={selectedLanguage.samplePrompt}
+                placeholder={textPlaceholder || selectedLanguage.samplePrompt}
                 className="min-w-0 flex-1 rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#0e0f12] px-4 py-2.5 text-sm text-[#f3f2ee] placeholder:text-[#6f6e69] focus:border-[#e2a45e] focus:outline-none"
               />
               <button
@@ -710,14 +827,16 @@ export function YouTubeInterpreterConsole({
                 Send
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => processTranscript(selectedLanguage.samplePrompt)}
-              disabled={processing}
-              className="text-xs text-[#9b9a94] hover:text-[#e2a45e] transition-colors cursor-pointer"
-            >
-              Try sample: “{selectedLanguage.samplePrompt}”
-            </button>
+            {!textPlaceholder && (
+              <button
+                type="button"
+                onClick={() => processTranscript(selectedLanguage.samplePrompt)}
+                disabled={processing}
+                className="text-xs text-[#9b9a94] hover:text-[#e2a45e] transition-colors cursor-pointer"
+              >
+                Try sample: “{selectedLanguage.samplePrompt}”
+              </button>
+            )}
           </form>
         </div>
 
@@ -842,6 +961,7 @@ export function YouTubeInterpreterConsole({
       </div>
 
       {/* Conversation History */}
+      {!hideHistory && (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-medium text-[#f3f2ee]">Recent Instructions</h2>
@@ -890,6 +1010,7 @@ export function YouTubeInterpreterConsole({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

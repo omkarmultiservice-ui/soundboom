@@ -30,7 +30,10 @@ import {
   searchYouTubeCatalog,
   transcribeWithCloudflareWhisper,
 } from './server/youtubeClient.ts';
-import { fetchFlipkartShoppingCatalog, isFlipkartConfigured } from './server/flipkartClient.ts';
+import {
+  isFlipkartConfigured,
+  searchFlipkartProducts,
+} from './server/flipkartClient.ts';
 
 dotenv.config();
 
@@ -480,35 +483,221 @@ app.post('/api/spotify/playback/play', async (req, res) => {
   }
 });
 
-// ---------- Flipkart Affiliate Shopping ----------
+// ---------- Flipkart Affiliate Shopping Search ----------
 
-app.get('/api/shopping/products', async (req, res) => {
-  const refresh = req.query['refresh'] === '1';
-  const rawCategory = typeof req.query['category'] === 'string' ? req.query['category'].trim().toLowerCase() : '';
-  const allowedCategories = new Set(['', 'fashion', 'electronics', 'tvs']);
-  const category = allowedCategories.has(rawCategory) ? rawCategory : '';
+app.post('/api/shopping/interpret', async (req, res) => {
+  const transcript = typeof req.body?.transcript === 'string'
+    ? req.body.transcript.trim().slice(0, 2000)
+    : '';
+  const languageName =
+    typeof req.body?.languageName === 'string' ? req.body.languageName.trim().slice(0, 80) : 'Auto-detect';
+  const languageCode =
+    typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim().slice(0, 16) : 'auto';
 
-  if (rawCategory && !allowedCategories.has(rawCategory)) {
-    res.status(400).json({ error: 'Invalid shopping category.' });
+  if (!transcript) {
+    res.status(400).json({ error: 'Transcript is required.' });
+    return;
+  }
+
+  const wordCount = transcript.split(/\s+/).filter(Boolean).length;
+
+  // Allow direct Flipkart catalog search when Cloudflare Workers AI isn't configured yet.
+  if (!isCloudflareAIConfigured()) {
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
+      action: 'shopping_search',
+      query: transcript.slice(0, 220),
+      filterKeywords: '',
+      categoryId: '',
+      responseText: `Searching Flipkart for "${transcript.slice(0, 100)}".`,
+      englishTranslation: `Searching Flipkart for "${transcript.slice(0, 100)}".`,
+      wordCount,
+      engine: 'direct',
+    });
+    return;
+  }
+
+  const accountId = process.env['CLOUDFLARE_ACCOUNT_ID']!.trim();
+  const apiToken = process.env['CLOUDFLARE_API_TOKEN']!.trim();
+  const model = process.env['CLOUDFLARE_AI_MODEL']?.trim() || '@cf/zai-org/glm-4.7-flash';
+
+  try {
+    const cloudflareResponse = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: `You are SoundBox's multilingual Flipkart Shopping Search translator. Users may speak in ANY language (Hindi, Marathi, Tamil, Telugu, Bengali, Spanish, French, Japanese, Korean, Portuguese, Arabic, German, English, or mixed languages).
+Convert the user's request into a crisp, accurate Flipkart product search query.
+
+Return EXACTLY ONE valid JSON object with these fields and nothing else:
+{"action":"shopping_search","query":"string","filterKeywords":"string","detectedLanguage":"string","responseText":"string","englishTranslation":"string"}
+
+Rules:
+- Translate/transliterate product names, brands, categories, colors, sizes, gender/age group (men, women, boys, girls, kids), model numbers, and features into clear English/Roman product search keywords in "query".
+- Remove filler/polite command words ("please show me", "buy", "I want", "Search Flipkart for", "मला दाखव", "मुझे दिखाओ", etc.) so only product-relevant terms remain in "query".
+- In "filterKeywords", include 1-4 concise exact keywords (brand, color, artist, size, model, or key feature) to prioritize matching Flipkart items.
+- In "detectedLanguage", report the language name you recognized (e.g. "Marathi", "Hindi", "English").
+- In "responseText", write 1 short friendly spoken confirmation in the user's language suitable for text-to-speech.
+- In "englishTranslation", write the clear English meaning of what you are searching for.
+- Do not include markdown fences, comments, or extra prose outside the single JSON object.`,
+            },
+            {
+              role: 'user',
+              content: `Selected language hint: ${languageName} (${languageCode}).\nFull captured transcript (${wordCount} words): "${transcript}"`,
+            },
+          ],
+          max_completion_tokens: 550,
+          temperature: 0,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        signal: AbortSignal.timeout(45000),
+      },
+    );
+
+    const cloudflareData = (await cloudflareResponse.json()) as any;
+    const result = cloudflareData?.result;
+    const messageContent =
+      cloudflareData?.choices?.[0]?.message?.content ??
+      result?.choices?.[0]?.message?.content ??
+      cloudflareData?.result?.message?.content;
+    const contentText = typeof messageContent === 'string'
+      ? messageContent
+      : Array.isArray(messageContent)
+        ? messageContent.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('')
+        : '';
+    const rawModelText =
+      contentText ||
+      (typeof result === 'string' ? result : '') ||
+      (typeof result?.response === 'string' ? result.response : '') ||
+      (typeof result?.output_text === 'string' ? result.output_text : '') ||
+      (typeof result?.text === 'string' ? result.text : '') ||
+      (typeof cloudflareData?.response === 'string' ? cloudflareData.response : '') ||
+      '';
+
+    const jsonMatch = rawModelText.trim().match(/\{[\s\S]*\}/);
+    if (!cloudflareResponse.ok || cloudflareData?.success === false || !jsonMatch) {
+      res.json({
+        transcript,
+        languageCode,
+        languageName,
+        detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
+        action: 'shopping_search',
+        query: transcript.slice(0, 220),
+        filterKeywords: '',
+        categoryId: '',
+        responseText: `Searching Flipkart for "${transcript.slice(0, 100)}".`,
+        englishTranslation: `Searching Flipkart for "${transcript.slice(0, 100)}".`,
+        wordCount,
+        engine: 'direct',
+      });
+      return;
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      query?: string;
+      filterKeywords?: string;
+      detectedLanguage?: string;
+      responseText?: string;
+      englishTranslation?: string;
+    };
+
+    const query = (typeof parsed.query === 'string' && parsed.query.trim()
+      ? parsed.query.trim()
+      : transcript
+    ).slice(0, 220);
+
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      detectedLanguage: typeof parsed.detectedLanguage === 'string' && parsed.detectedLanguage.trim()
+        ? parsed.detectedLanguage.trim().slice(0, 60)
+        : (languageName === 'Auto-detect' ? 'Auto' : languageName),
+      action: 'shopping_search',
+      query,
+      filterKeywords: typeof parsed.filterKeywords === 'string' ? parsed.filterKeywords.trim().slice(0, 120) : '',
+      categoryId: '',
+      responseText: typeof parsed.responseText === 'string' && parsed.responseText.trim()
+        ? parsed.responseText.trim().slice(0, 500)
+        : `Searching Flipkart for ${query}.`,
+      englishTranslation: typeof parsed.englishTranslation === 'string'
+        ? parsed.englishTranslation.trim().slice(0, 500)
+        : `Searching Flipkart for ${query}.`,
+      wordCount,
+      engine: 'cloudflare_ai',
+    });
+  } catch (err: any) {
+    console.error('Shopping interpreter processing error:', String(err?.message || err).slice(0, 180));
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
+      action: 'shopping_search',
+      query: transcript.slice(0, 220),
+      filterKeywords: '',
+      categoryId: '',
+      responseText: `Searching Flipkart for "${transcript.slice(0, 100)}".`,
+      englishTranslation: `Searching Flipkart for "${transcript.slice(0, 100)}".`,
+      wordCount,
+      engine: 'direct',
+    });
+  }
+});
+
+app.get('/api/shopping/search', async (req, res) => {
+  const q = typeof req.query['q'] === 'string' ? req.query['q'].trim().slice(0, 220) : '';
+  const filter = typeof req.query['filter'] === 'string' ? req.query['filter'].trim().slice(0, 120) : '';
+  const limitRaw = Number(req.query['limit'] || 16);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 24) : 16;
+
+  if (!q) {
+    res.status(400).json({
+      configured: isFlipkartConfigured(),
+      affiliateAttached: false,
+      query: '',
+      filter,
+      effectiveQuery: '',
+      filterApplied: false,
+      total: 0,
+      products: [],
+      error: 'Search query is required.',
+    });
     return;
   }
 
   try {
-    const payload = await fetchFlipkartShoppingCatalog({ refresh, category });
+    const result = await searchFlipkartProducts(q, { filter, limit });
     res.setHeader('Cache-Control', 'no-store');
-    if (!payload.configured) {
-      res.status(503).json(payload);
+    if (!result.configured) {
+      res.status(503).json(result);
       return;
     }
-    res.json(payload);
+    res.json(result);
   } catch (err: any) {
-    console.error('Flipkart shopping catalog error:', String(err?.message || err).slice(0, 200));
+    console.error('Flipkart product search error:', String(err?.message || err).slice(0, 200));
     res.status(502).json({
       configured: isFlipkartConfigured(),
-      fetchedAt: new Date().toISOString(),
       affiliateAttached: false,
-      categories: [],
-      error: 'Unable to fetch products from Flipkart right now. Please try again.',
+      query: q,
+      filter,
+      effectiveQuery: q,
+      filterApplied: false,
+      total: 0,
+      products: [],
+      error: 'Unable to search Flipkart products right now. Please try again.',
     });
   }
 });

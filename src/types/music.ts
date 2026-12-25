@@ -192,22 +192,35 @@ export interface InterpreterTurn {
 }
 
 export interface ShoppingProduct {
-  id: string; title: string; description: string; brand: string; imageUrl: string | null;
-  price: number | null; mrp: number | null; currency: string; discountPercent: number | null;
-  inStock: boolean; categoryPath: string; affiliateUrl: string; sourceQuery: string;
+  id: string;
+  title: string;
+  description: string;
+  brand: string;
+  imageUrl: string | null;
+  price: number | null;
+  mrp: number | null;
+  currency: string;
+  discountPercent: number | null;
+  inStock: boolean;
+  categoryPath: string;
+  affiliateUrl: string;
+  sourceQuery: string;
 }
-export interface ShoppingSubSection {
-  id: string; title: string; description: string; products: ShoppingProduct[]; error?: string;
+
+export interface ShoppingSearchResponse {
+  configured: boolean;
+  affiliateAttached: boolean;
+  query: string;
+  filter: string;
+  effectiveQuery: string;
+  filterApplied: boolean;
+  total: number;
+  products: ShoppingProduct[];
+  error?: string;
+  code?: string;
 }
-export interface ShoppingCategory {
-  id: 'fashion' | 'electronics' | 'tvs'; title: string; subtitle: string;
-  sections: ShoppingSubSection[]; totalProducts: number;
-}
-export interface ShoppingCatalogResponse {
-  configured: boolean; fetchedAt: string; affiliateAttached: boolean;
-  categories: ShoppingCategory[]; warnings?: string[]; error?: string; code?: string;
-}
-export type AppView = 'discover' | 'devotional' | 'concerts' | 'youtube' | 'genres' | 'popular' | 'library' | 'shopping' | 'interpreter';
+
+export type AppView = 'discover' | 'devotional' | 'concerts' | 'youtube' | 'shopping-search' | 'genres' | 'popular' | 'library' | 'interpreter';
 
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';
