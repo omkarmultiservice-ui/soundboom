@@ -378,12 +378,12 @@ export function YouTubeSearchPage({
         wordCount: payload.wordCount ?? (payload.transcript || searchQuery).split(/\s+/).filter(Boolean).length,
         detectedLanguage: payload.detectedLanguage || interpreterLanguage.label,
         translationEngine:
-          payload.engine === 'cloudflare_ai' ? 'Cloudflare Workers AI' : 'Direct transcript',
+          payload.engine === 'cloudflare_ai' ? 'AI translation' : 'Direct transcript',
         sttEngine:
           payload.sttEngine === 'elevenlabs_scribe'
-            ? 'ElevenLabs Scribe'
+            ? 'Enhanced speech recognition'
             : payload.sttEngine === 'cloudflare_whisper'
-              ? 'Cloudflare Whisper'
+              ? 'Voice transcription'
               : 'Browser Speech',
       });
 
@@ -847,7 +847,7 @@ export function YouTubeSearchPage({
 
         {error && (
           <div className="rounded-lg border border-red-400/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">
-            {error}
+            {error.replace(/ElevenLabs|Cloudflare(?: Workers)? AI|Cloudflare Whisper/gi, 'voice service').replace(/ELEVENLABS_[A-Z_]+|CLOUDFLARE_[A-Z_]+/g, 'required voice configuration')}
           </div>
         )}
 
