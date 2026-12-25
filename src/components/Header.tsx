@@ -14,6 +14,7 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'discover', label: 'Discover' },
   { id: 'devotional', label: 'Devotional & Old Marathi' },
   { id: 'concerts', label: 'Live Concerts' },
+  { id: 'youtube', label: 'Youtube Search' },
   { id: 'genres', label: 'Genres' },
   { id: 'popular', label: 'Popular' },
   { id: 'library', label: 'Library' },
@@ -136,7 +137,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 h-16 border-b border-[rgba(243,242,238,0.08)] bg-[#0e0f12]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-8 px-5 sm:px-8">
+      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-4 lg:gap-8 px-5 sm:px-8">
         {/* Zone 1: Single wordmark */}
         <button
           type="button"
@@ -150,7 +151,7 @@ export function Header({
         {/* Zone 2: Clean single-line text navigation links */}
         <nav
           aria-label="Primary"
-          className="hidden md:flex items-center gap-7 text-sm font-medium"
+          className="hidden md:flex h-full items-center gap-4 lg:gap-6 text-sm font-medium overflow-x-auto"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
@@ -159,7 +160,7 @@ export function Header({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2a45e] rounded-sm ${
+                className={`relative flex h-full items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2a45e] rounded-sm ${
                   isActive ? 'text-[#f3f2ee]' : 'text-[#9b9a94] hover:text-[#f3f2ee]'
                 }`}
               >
@@ -167,7 +168,7 @@ export function Header({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[19px] h-[2px] bg-[#e2a45e]"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#e2a45e]"
                   />
                 )}
               </button>

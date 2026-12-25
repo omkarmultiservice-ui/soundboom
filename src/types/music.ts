@@ -55,6 +55,7 @@ export interface AuthStatus {
   spotifyPremiumRequired?: boolean;
   elevenLabsConfigured: boolean;
   cloudflareAIConfigured: boolean;
+  youtubeApiConfigured?: boolean;
   redirectUri?: string;
 }
 
@@ -154,6 +155,28 @@ export const SUPPORTED_LANGUAGES: LocalLanguage[] = [
   },
 ];
 
+export const AUTO_LANGUAGE: LocalLanguage = {
+  code: 'auto',
+  label: 'Auto-detect (Any Language)',
+  nativeLabel: 'Auto',
+  samplePrompt: 'Play Lata Mangeshkar old classic Marathi songs live concert full video',
+};
+
+export interface YouTubeVideo {
+  id: string;
+  title: string;
+  channel: string;
+  channelUrl: string;
+  duration: string;
+  views: string;
+  publishedTime: string;
+  description: string;
+  thumbnail: string;
+  url: string;
+  embedUrl: string;
+  matchScore: number;
+}
+
 export interface InterpreterTurn {
   id: string;
   timestamp: string;
@@ -167,7 +190,7 @@ export interface InterpreterTurn {
   voiceEngine: 'elevenlabs' | 'browser' | 'text';
 }
 
-export type AppView = 'discover' | 'devotional' | 'concerts' | 'genres' | 'popular' | 'library' | 'interpreter';
+export type AppView = 'discover' | 'devotional' | 'concerts' | 'youtube' | 'genres' | 'popular' | 'library' | 'interpreter';
 
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';

@@ -25,6 +25,12 @@ import {
   spotifyApiFetch,
 } from './server/spotifyClient.ts';
 
+import {
+  isYouTubeApiConfigured,
+  searchYouTubeCatalog,
+  transcribeWithCloudflareWhisper,
+} from './server/youtubeClient.ts';
+
 dotenv.config();
 
 const SPOTIFY_AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
@@ -41,7 +47,7 @@ const SPOTIFY_SCOPES = [
 ].join(' ');
 
 const app = new App();
-app.use(json({ payloadLimit: 4 * 1024 * 1024 }));
+app.use(json({ payloadLimit: 8 * 1024 * 1024 }));
 app.use((req: any, _res: any, next: (err?: any) => void) => {
   req.cookies = parseCookies(req.headers.cookie || '');
   next();
@@ -233,6 +239,7 @@ app.get('/api/auth/status', async (req, res) => {
     spotifyConfigured: isSpotifyConfigured(),
     elevenLabsConfigured: isElevenLabsConfigured(),
     cloudflareAIConfigured: isCloudflareAIConfigured(),
+    youtubeApiConfigured: isYouTubeApiConfigured(),
     ...getCallbackUrls(),
   });
 });
@@ -811,6 +818,341 @@ Rules:
     });
   }
 });
+
+// ---------- YouTube Voice Search & Multilingual Interpreter ----------
+
+app.post('/api/youtube/stt', async (req, res) => {
+  const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : '';
+  const rawMimeType =
+    typeof req.body?.mimeType === 'string' && req.body.mimeType.startsWith('audio/')
+      ? req.body.mimeType
+      : 'audio/webm';
+  const cleanMimeType = rawMimeType.split(';')[0].trim().toLowerCase() || 'audio/webm';
+  const languageCode =
+    typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim().slice(0, 12) : 'auto';
+  const langIso =
+    languageCode && languageCode !== 'auto'
+      ? languageCode.split('-')[0].toLowerCase().replace(/[^a-z]/g, '').slice(0, 3)
+      : '';
+
+  if (!audioBase64) {
+    res.status(400).json({ error: 'Audio data is required.' });
+    return;
+  }
+
+  const buffer = Buffer.from(audioBase64, 'base64');
+  if (buffer.length === 0 || buffer.length > 6 * 1024 * 1024) {
+    res.status(400).json({ error: 'Audio recording is empty or too large (max 6 MB).' });
+    return;
+  }
+
+  const countWords = (text: string) =>
+    text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
+
+  let sttErrorMessage = '';
+
+  // 1) Primary: ElevenLabs Scribe STT for maximum multilingual word capture.
+  // If a forced language code fails or returns empty, retry automatically in auto-detect mode.
+  if (isElevenLabsConfigured()) {
+    const ext = cleanMimeType.includes('mp4') || cleanMimeType.includes('m4a')
+      ? 'm4a'
+      : cleanMimeType.includes('ogg')
+        ? 'ogg'
+        : cleanMimeType.includes('wav')
+          ? 'wav'
+          : cleanMimeType.includes('mpeg')
+            ? 'mp3'
+            : 'webm';
+    const attempts = langIso ? [langIso, ''] : [''];
+
+    for (const attemptLang of attempts) {
+      try {
+        const formData = new FormData();
+        formData.append('model_id', 'scribe_v1');
+        if (attemptLang) {
+          formData.append('language_code', attemptLang);
+        }
+        const blob = new Blob([buffer], { type: cleanMimeType });
+        formData.append('file', blob, `youtube-voice.${ext}`);
+
+        const resp = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+          method: 'POST',
+          headers: {
+            'xi-api-key': process.env['ELEVENLABS_API_KEY'] || '',
+          },
+          body: formData,
+          signal: AbortSignal.timeout(45000),
+        });
+
+        if (resp.ok) {
+          const data = (await resp.json()) as { text?: string; language_code?: string };
+          const rawText = (data.text || '').trim();
+          // Strip bracketed/parenthesized non-speech tags emitted by Scribe (e.g. [music], [silence]).
+          const cleanedText = rawText
+            .replace(/\[[^\]]*\]/g, ' ')
+            .replace(/\([^)]*\)/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (cleanedText) {
+            res.json({
+              text: cleanedText,
+              detectedLanguage: data.language_code || (attemptLang || ''),
+              engine: 'elevenlabs_scribe',
+              wordCount: countWords(cleanedText),
+            });
+            return;
+          }
+        } else {
+          const bodyText = await resp.text().catch(() => '');
+          sttErrorMessage = `ElevenLabs STT (${resp.status}): ${bodyText.slice(0, 160)}`;
+          console.error('YouTube ElevenLabs STT fallback status:', resp.status, attemptLang || 'auto');
+        }
+      } catch (err: any) {
+        sttErrorMessage = String(err?.message || err).slice(0, 180);
+        console.error('YouTube ElevenLabs STT fallback error:', sttErrorMessage);
+      }
+    }
+  }
+
+  // 2) Fallback / unlimited voice search: Cloudflare Workers AI Whisper
+  if (isCloudflareAIConfigured()) {
+    try {
+      const whisper = await transcribeWithCloudflareWhisper(buffer, cleanMimeType, languageCode);
+      if (whisper.text) {
+        res.json({
+          text: whisper.text,
+          detectedLanguage: whisper.detectedLanguage || langIso,
+          engine: 'cloudflare_whisper',
+          wordCount: countWords(whisper.text),
+        });
+        return;
+      }
+    } catch (err: any) {
+      sttErrorMessage = String(err?.message || err).slice(0, 200);
+      console.error('YouTube Cloudflare Whisper error:', sttErrorMessage);
+    }
+  }
+
+  if (!isElevenLabsConfigured() && !isCloudflareAIConfigured()) {
+    res.status(503).json({
+      error: 'Configure ELEVENLABS_API_KEY or CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN for server-side voice transcription.',
+      code: 'VOICE_STT_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  res.status(502).json({
+    error: sttErrorMessage || 'Could not capture speech from the recording. Please try speaking again.',
+  });
+});
+
+app.post('/api/youtube/interpret', async (req, res) => {
+  const transcript = typeof req.body?.transcript === 'string'
+    ? req.body.transcript.trim().slice(0, 4000)
+    : '';
+  const languageName =
+    typeof req.body?.languageName === 'string' ? req.body.languageName.trim().slice(0, 80) : 'Auto-detect';
+  const languageCode =
+    typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim().slice(0, 16) : 'auto';
+
+  if (!transcript) {
+    res.status(400).json({ error: 'Transcript is required.' });
+    return;
+  }
+
+  const wordCount = transcript.split(/\s+/).filter(Boolean).length;
+
+  // Allow direct catalog search when Cloudflare Workers AI isn't configured yet.
+  if (!isCloudflareAIConfigured()) {
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
+      action: 'youtube_search',
+      query: transcript.slice(0, 260),
+      filterKeywords: '',
+      categoryId: '',
+      responseText: `Searching YouTube for "${transcript.slice(0, 120)}".`,
+      englishTranslation: `Searching YouTube for "${transcript.slice(0, 120)}".`,
+      wordCount,
+      engine: 'direct',
+    });
+    return;
+  }
+
+  const accountId = process.env['CLOUDFLARE_ACCOUNT_ID']!.trim();
+  const apiToken = process.env['CLOUDFLARE_API_TOKEN']!.trim();
+  const model = process.env['CLOUDFLARE_AI_MODEL']?.trim() || '@cf/zai-org/glm-4.7-flash';
+
+  try {
+    const cloudflareResponse = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: `You are SoundBox's multilingual YouTube Voice Search translator. The user may speak MANY words in ANY language (including Hindi, Marathi, Tamil, Telugu, Bengali, Spanish, French, Japanese, Korean, Portuguese, Arabic, German, English, or mixed languages).
+Your job is to preserve MAXIMUM meaningful spoken words and convert them into the most accurate YouTube search query string possible.
+
+Return EXACTLY ONE valid JSON object with these fields and nothing else:
+{"action":"youtube_search","query":"string","filterKeywords":"string","detectedLanguage":"string","responseText":"string","englishTranslation":"string"}
+
+Rules:
+- Carefully translate/transliterate ALL spoken entities into a clean, accurate YouTube search string in "query": song/video title, artist/singer, actor, movie/film/album name, topic, tutorial subject, channel name, year, language, version (live, acoustic, official, remix, full song, interview, etc.).
+- NEVER drop important spoken words or shorten a rich multi-word request down to 1-2 generic words. Capture every useful keyword from the full transcript!
+- Fix obvious speech-to-text phonetic misspellings only when unambiguous (e.g. Marathi/Hindi artist or film names). Keep original proper nouns accurate in Roman/English script so YouTube matches broadly.
+- In "filterKeywords", include 1-4 concise space-separated exact keywords (artist, movie, title, topic) to prioritize/filter matching YouTube results.
+- In "detectedLanguage", report the language name you recognized (e.g. "Marathi", "Hindi", "English", "Japanese").
+- In "responseText", write 1 short friendly spoken confirmation in the user's language suitable for ElevenLabs TTS.
+- In "englishTranslation", write the clear English meaning of what you are searching for.
+- Do not include markdown fences, comments, or extra prose outside the single JSON object.`,
+            },
+            {
+              role: 'user',
+              content: `Selected language hint: ${languageName} (${languageCode}).\nFull captured transcript (${wordCount} words): "${transcript}"`,
+            },
+          ],
+          max_completion_tokens: 650,
+          temperature: 0,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        signal: AbortSignal.timeout(45000),
+      },
+    );
+
+    const cloudflareData = (await cloudflareResponse.json()) as any;
+    const result = cloudflareData?.result;
+    const messageContent =
+      cloudflareData?.choices?.[0]?.message?.content ??
+      result?.choices?.[0]?.message?.content ??
+      cloudflareData?.result?.message?.content;
+    const contentText = typeof messageContent === 'string'
+      ? messageContent
+      : Array.isArray(messageContent)
+        ? messageContent.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('')
+        : '';
+    const rawModelText =
+      contentText ||
+      (typeof result === 'string' ? result : '') ||
+      (typeof result?.response === 'string' ? result.response : '') ||
+      (typeof result?.output_text === 'string' ? result.output_text : '') ||
+      (typeof result?.text === 'string' ? result.text : '') ||
+      (typeof cloudflareData?.response === 'string' ? cloudflareData.response : '') ||
+      '';
+
+    const jsonMatch = rawModelText.trim().match(/\{[\s\S]*\}/);
+    if (!cloudflareResponse.ok || cloudflareData?.success === false || !jsonMatch) {
+      // Graceful fallback to direct transcript so voice search remains unlimited & uninterrupted
+      res.json({
+        transcript,
+        languageCode,
+        languageName,
+        detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
+        action: 'youtube_search',
+        query: transcript.slice(0, 260),
+        filterKeywords: '',
+        categoryId: '',
+        responseText: `Searching YouTube for "${transcript.slice(0, 120)}".`,
+        englishTranslation: `Searching YouTube for "${transcript.slice(0, 120)}".`,
+        wordCount,
+        engine: 'direct',
+      });
+      return;
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      query?: string;
+      filterKeywords?: string;
+      detectedLanguage?: string;
+      responseText?: string;
+      englishTranslation?: string;
+    };
+
+    const query = (typeof parsed.query === 'string' && parsed.query.trim()
+      ? parsed.query.trim()
+      : transcript
+    ).slice(0, 300);
+
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      detectedLanguage: typeof parsed.detectedLanguage === 'string' && parsed.detectedLanguage.trim()
+        ? parsed.detectedLanguage.trim().slice(0, 60)
+        : (languageName === 'Auto-detect' ? 'Auto' : languageName),
+      action: 'youtube_search',
+      query,
+      filterKeywords: typeof parsed.filterKeywords === 'string' ? parsed.filterKeywords.trim().slice(0, 120) : '',
+      categoryId: '',
+      responseText: typeof parsed.responseText === 'string' && parsed.responseText.trim()
+        ? parsed.responseText.trim().slice(0, 500)
+        : `Searching YouTube for ${query}.`,
+      englishTranslation: typeof parsed.englishTranslation === 'string'
+        ? parsed.englishTranslation.trim().slice(0, 500)
+        : `Searching YouTube for ${query}.`,
+      wordCount,
+      engine: 'cloudflare_ai',
+    });
+  } catch (err: any) {
+    console.error('YouTube interpreter processing error:', String(err?.message || err).slice(0, 180));
+    res.json({
+      transcript,
+      languageCode,
+      languageName,
+      detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
+      action: 'youtube_search',
+      query: transcript.slice(0, 260),
+      filterKeywords: '',
+      categoryId: '',
+      responseText: `Searching YouTube for "${transcript.slice(0, 120)}".`,
+      englishTranslation: `Searching YouTube for "${transcript.slice(0, 120)}".`,
+      wordCount,
+      engine: 'direct',
+    });
+  }
+});
+
+app.get('/api/youtube/search', async (req, res) => {
+  const q = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
+  const filter = typeof req.query['filter'] === 'string' ? req.query['filter'].trim() : '';
+  const limitRaw = Number(req.query['limit'] || 16);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 24) : 16;
+
+  if (!q) {
+    res.status(400).json({ error: 'Search query is required.', videos: [], total: 0 });
+    return;
+  }
+
+  try {
+    const result = await searchYouTubeCatalog(q, { filter, limit });
+    res.json({
+      query: q,
+      filter,
+      effectiveQuery: result.effectiveQuery,
+      provider: result.provider,
+      filterApplied: result.filterApplied,
+      total: result.videos.length,
+      videos: result.videos,
+    });
+  } catch (err: any) {
+    console.error('YouTube catalog search error:', String(err?.message || err).slice(0, 200));
+    res.status(502).json({
+      error: 'Could not reach YouTube video catalog right now. Please try again.',
+      videos: [],
+      total: 0,
+    });
+  }
+});
+
+
 
 // ---------- Start Server ----------
 

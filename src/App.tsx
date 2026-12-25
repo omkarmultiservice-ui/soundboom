@@ -13,6 +13,7 @@ import { LiveConcerts } from './components/LiveConcerts';
 import { PlayerBar } from './components/PlayerBar';
 import { SetupNotice } from './components/SetupNotice';
 import { TrackList } from './components/TrackList';
+import { YouTubeSearchPage } from './components/YouTubeSearchPage';
 import {
   SUPPORTED_LANGUAGES,
   type AppView,
@@ -339,6 +340,9 @@ export default function App() {
     if (activeView !== 'concerts') {
       window.dispatchEvent(new Event('soundboom:concert-stop'));
     }
+    if (activeView !== 'youtube') {
+      window.dispatchEvent(new Event('soundboom:youtube-stop'));
+    }
   }, [activeView]);
 
   useEffect(() => {
@@ -376,6 +380,7 @@ export default function App() {
   const handleSelectTrack = useCallback(
     async (track: Track, nextQueue: Track[]) => {
       window.dispatchEvent(new Event('soundboom:concert-stop'));
+      window.dispatchEvent(new Event('soundboom:youtube-stop'));
       if (currentTrack?.id === track.id) {
         setIsPlaying((prev) => !prev);
         return;
@@ -408,6 +413,7 @@ export default function App() {
 
   const handleNext = useCallback(() => {
     window.dispatchEvent(new Event('soundboom:concert-stop'));
+    window.dispatchEvent(new Event('soundboom:youtube-stop'));
     if (!currentTrack || queue.length === 0) return;
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
     const next = queue[(idx + 1) % queue.length];
@@ -417,6 +423,7 @@ export default function App() {
 
   const handlePrevious = useCallback(() => {
     window.dispatchEvent(new Event('soundboom:concert-stop'));
+    window.dispatchEvent(new Event('soundboom:youtube-stop'));
     if (!currentTrack || queue.length === 0) return;
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
     const prev = queue[(idx - 1 + queue.length) % queue.length];
@@ -444,6 +451,15 @@ export default function App() {
     } catch {
       // Ignore
     }
+  }, []);
+
+  const handleAudioOutputChange = useCallback((deviceId: string, label: string | null) => {
+    setAudioOutputId(deviceId);
+    if (label) setBluetoothLabel(label);
+  }, []);
+
+  const handleYouTubeVideoPlayStart = useCallback(() => {
+    setIsPlaying(false);
   }, []);
 
   const handleExecuteInterpreterAction = useCallback(
@@ -543,6 +559,7 @@ export default function App() {
           { id: 'discover', label: 'Discover' },
           { id: 'devotional', label: 'Devotional & Old Marathi' },
           { id: 'concerts', label: 'Live Concerts' },
+          { id: 'youtube', label: 'Youtube Search' },
           { id: 'genres', label: 'Genres' },
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
@@ -827,6 +844,17 @@ export default function App() {
 
         {/* ==================== LIVE CONCERTS VIEW ==================== */}
         {activeView === 'concerts' && <LiveConcerts />}
+
+        {/* ==================== YOUTUBE SEARCH VIEW ==================== */}
+        {activeView === 'youtube' && (
+          <YouTubeSearchPage
+            authStatus={authStatus}
+            selectedLanguage={selectedLanguage}
+            onLanguageChange={handleLanguageChange}
+            onAudioOutputChange={handleAudioOutputChange}
+            onVideoPlayStart={handleYouTubeVideoPlayStart}
+          />
+        )}
 
         {/* ==================== GENRES VIEW ==================== */}
         {activeView === 'genres' && (
