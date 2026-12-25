@@ -30,6 +30,7 @@ import {
   searchYouTubeCatalog,
   transcribeWithCloudflareWhisper,
 } from './server/youtubeClient.ts';
+import { fetchFlipkartShoppingCatalog, isFlipkartConfigured } from './server/flipkartClient.ts';
 
 dotenv.config();
 
@@ -240,6 +241,7 @@ app.get('/api/auth/status', async (req, res) => {
     elevenLabsConfigured: isElevenLabsConfigured(),
     cloudflareAIConfigured: isCloudflareAIConfigured(),
     youtubeApiConfigured: isYouTubeApiConfigured(),
+    flipkartConfigured: isFlipkartConfigured(),
     ...getCallbackUrls(),
   });
 });
@@ -474,6 +476,39 @@ app.post('/api/spotify/playback/play', async (req, res) => {
           : err?.status === 403
             ? 'Spotify Connect requires Premium — using built-in Spotify player.'
             : 'Using built-in Spotify player.',
+    });
+  }
+});
+
+// ---------- Flipkart Affiliate Shopping ----------
+
+app.get('/api/shopping/products', async (req, res) => {
+  const refresh = req.query['refresh'] === '1';
+  const rawCategory = typeof req.query['category'] === 'string' ? req.query['category'].trim().toLowerCase() : '';
+  const allowedCategories = new Set(['', 'fashion', 'electronics', 'tvs']);
+  const category = allowedCategories.has(rawCategory) ? rawCategory : '';
+
+  if (rawCategory && !allowedCategories.has(rawCategory)) {
+    res.status(400).json({ error: 'Invalid shopping category.' });
+    return;
+  }
+
+  try {
+    const payload = await fetchFlipkartShoppingCatalog({ refresh, category });
+    res.setHeader('Cache-Control', 'no-store');
+    if (!payload.configured) {
+      res.status(503).json(payload);
+      return;
+    }
+    res.json(payload);
+  } catch (err: any) {
+    console.error('Flipkart shopping catalog error:', String(err?.message || err).slice(0, 200));
+    res.status(502).json({
+      configured: isFlipkartConfigured(),
+      fetchedAt: new Date().toISOString(),
+      affiliateAttached: false,
+      categories: [],
+      error: 'Unable to fetch products from Flipkart right now. Please try again.',
     });
   }
 });

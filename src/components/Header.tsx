@@ -18,6 +18,7 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'genres', label: 'Genres' },
   { id: 'popular', label: 'Popular' },
   { id: 'library', label: 'Library' },
+  { id: 'shopping', label: 'Shopping' },
 ];
 
 export function Header({

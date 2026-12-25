@@ -12,6 +12,7 @@ import { InterpreterConsole } from './components/InterpreterConsole';
 import { LiveConcerts } from './components/LiveConcerts';
 import { PlayerBar } from './components/PlayerBar';
 import { SetupNotice } from './components/SetupNotice';
+import { ShoppingPage } from './components/ShoppingPage';
 import { TrackList } from './components/TrackList';
 import { YouTubeSearchPage } from './components/YouTubeSearchPage';
 import {
@@ -563,6 +564,8 @@ export default function App() {
           { id: 'genres', label: 'Genres' },
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
+          { id: 'shopping', label: 'Shopping' },
+
         ] as Array<{ id: AppView; label: string }>).map((item) => (
           <button
             key={item.id}
@@ -1104,6 +1107,7 @@ export default function App() {
           </div>
         )}
 
+        {activeView === 'shopping' && <ShoppingPage />}
 
       </main>
 
