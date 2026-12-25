@@ -594,12 +594,9 @@ export function YouTubeInterpreterConsole({
 
       {(!authStatus?.elevenLabsConfigured || !authStatus?.cloudflareAIConfigured) && (
         <SetupNotice
-          title="Enable ElevenLabs & Cloudflare Workers AI for full voice translation"
-          message="Add ELEVENLABS_API_KEY for accurate multilingual speech capture & voice replies, and CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN for unlimited Cloudflare Workers AI voice transcription and local-language query translation. Browser speech capture and direct YouTube search work right away."
-          missingSecrets={[
-            ...(!authStatus?.elevenLabsConfigured ? ['ELEVENLABS_API_KEY'] : []),
-            ...(!authStatus?.cloudflareAIConfigured ? ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN'] : []),
-          ]}
+          title="Enable enhanced voice features for full voice translation"
+          message="Enhanced multilingual speech capture, voice replies, and local-language query translation are available when voice services are configured. Browser speech capture and direct YouTube search work right away."
+          missingSecrets={[]}
         />
       )}
 
@@ -686,7 +683,7 @@ export function YouTubeInterpreterConsole({
               className="rounded-lg border border-red-400/30 bg-red-950/30 px-4 py-3 text-xs text-red-200 flex items-center gap-2"
             >
               <MicOff className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
+              <span>{error.replace(/ElevenLabs|Cloudflare(?: Workers)? AI|Cloudflare Whisper/gi, 'voice service').replace(/ELEVENLABS_[A-Z_]+|CLOUDFLARE_[A-Z_]+/g, 'required voice configuration')}</span>
             </div>
           )}
 
@@ -755,7 +752,7 @@ export function YouTubeInterpreterConsole({
           {/* ElevenLabs Voice */}
           <div className="space-y-2">
             <label htmlFor="elevenlabs-voice-select-youtube" className="block text-xs font-medium text-[#9b9a94]">
-              ElevenLabs Interpreter Voice
+              Interpreter Voice
             </label>
             <select
               id="elevenlabs-voice-select-youtube"
@@ -765,7 +762,7 @@ export function YouTubeInterpreterConsole({
               className="w-full rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#0e0f12] px-3.5 py-2.5 text-sm text-[#f3f2ee] disabled:opacity-60 focus:border-[#e2a45e] focus:outline-none"
             >
               {voices.length === 0 ? (
-                <option value="">Default Multilingual Voice (configure ElevenLabs key)</option>
+                <option value="">Default Multilingual Voice</option>
               ) : (
                 voices.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -781,7 +778,7 @@ export function YouTubeInterpreterConsole({
                 onChange={(e) => setUseBrowserFallback(e.target.checked)}
                 className="accent-[#e2a45e]"
               />
-              Use browser voice fallback if ElevenLabs is unavailable
+              Use browser voice when enhanced voice is unavailable
             </label>
           </div>
 
@@ -877,7 +874,7 @@ export function YouTubeInterpreterConsole({
                   <span>
                     Voice:{' '}
                     {turn.voiceEngine === 'elevenlabs'
-                      ? 'ElevenLabs'
+                      ? 'Enhanced voice'
                       : turn.voiceEngine === 'browser'
                         ? 'Browser'
                         : 'Text only'}
