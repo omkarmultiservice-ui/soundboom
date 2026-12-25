@@ -557,16 +557,26 @@ export function YouTubeSearchPage({
 
       {/* Translated Query String & Catalog Filter Dashboard */}
       <section className="rounded-xl border border-[rgba(243,242,238,0.08)] bg-[#15171c] p-5 sm:p-6 space-y-4">
-        <form onSubmit={handleManualSubmit} className="grid grid-cols-1 gap-3 lg:grid-cols-[1.5fr_0.9fr_auto]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9b9a94]" />
-            <input
-              type="search"
-              value={queryInput}
-              onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Translated YouTube search query (or type keywords in any language)…"
-              className="w-full rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#0e0f12] py-2.5 pl-10 pr-4 text-sm text-[#f3f2ee] placeholder:text-[#6f6e69] focus:border-[#e2a45e] focus:outline-none"
-            />
+        <form onSubmit={handleManualSubmit} className="space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9b9a94]" />
+              <input
+                type="search"
+                value={queryInput}
+                onChange={(e) => setQueryInput(e.target.value)}
+                placeholder="Search YouTube songs, artists, or videos…"
+                aria-label="Search YouTube songs, artists, or videos"
+                className="w-full rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#0e0f12] py-2.5 pl-10 pr-4 text-sm text-[#f3f2ee] placeholder:text-[#6f6e69] focus:border-[#e2a45e] focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading || !queryInput.trim()}
+              className="rounded-lg bg-[#e2a45e] px-5 py-2.5 text-sm font-semibold text-[#0e0f12] hover:bg-[#ebb474] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {loading ? 'Searching…' : 'Search'}
+            </button>
           </div>
 
           <div className="relative">
@@ -576,18 +586,10 @@ export function YouTubeSearchPage({
               value={filterInput}
               onChange={(e) => setFilterInput(e.target.value)}
               placeholder="Optional filter keywords (artist, movie, year)…"
+              aria-label="Optional YouTube result filter"
               className="w-full rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#0e0f12] py-2.5 pl-10 pr-4 text-sm text-[#f3f2ee] placeholder:text-[#6f6e69] focus:border-[#e2a45e] focus:outline-none"
             />
           </div>
-
-          <button
-            type="submit"
-            disabled={loading || !queryInput.trim()}
-            className="inline-flex h-[42px] items-center justify-center gap-2 rounded-lg bg-[#e2a45e] px-5 text-sm font-semibold text-[#0e0f12] hover:bg-[#ebb474] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Search className="h-4 w-4" />
-            {loading ? 'Searching…' : 'Search YouTube'}
-          </button>
         </form>
 
         {lastCaptureMeta && (
