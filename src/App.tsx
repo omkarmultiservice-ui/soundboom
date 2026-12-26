@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { ArtworkImage } from './components/ArtworkImage';
 import { Header } from './components/Header';
-import { InterpreterConsole } from './components/InterpreterConsole';
+import { SarvoInterpreter } from './components/SarvoInterpreter';
 import { LiveConcerts } from './components/LiveConcerts';
 import { PlayerBar } from './components/PlayerBar';
 import { SetupNotice } from './components/SetupNotice';
@@ -696,16 +696,13 @@ export default function App() {
                   Speak or type what you want to hear. Matching songs will appear directly below.
                 </p>
               </div>
-              <InterpreterConsole
-                authStatus={authStatus}
+              <SarvoInterpreter
+                title="Discover music in your language"
+                description="Speak or type naturally in your language. Sarvam captures your voice, Cloudflare translates your request, and Sarvam speaks the matching Spotify results."
                 selectedLanguage={selectedLanguage}
                 onLanguageChange={handleLanguageChange}
-                currentTrack={currentTrack}
                 onExecuteAction={handleExecuteInterpreterAction}
-                onAudioOutputChange={(deviceId, label) => {
-                  setAudioOutputId(deviceId);
-                  if (label) setBluetoothLabel(label);
-                }}
+                onAudioOutputChange={handleAudioOutputChange}
                 history={interpreterHistory}
                 onAddTurn={(turn) => setInterpreterHistory((prev) => [turn, ...prev].slice(0, 20))}
                 onClearHistory={() => setInterpreterHistory([])}
