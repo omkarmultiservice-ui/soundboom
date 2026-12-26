@@ -24,10 +24,7 @@ import {
   type LocalLanguage,
   type YouTubeVideo,
 } from '../types/music';
-import {
-  YouTubeInterpreterConsole,
-  type InterpreterActionPayload,
-} from './YouTubeInterpreterConsole';
+import { SarvoInterpreter, type InterpreterActionPayload } from './SarvoInterpreter';
 
 interface YouTubeSearchPageProps {
   authStatus: AuthStatus | null;
@@ -108,7 +105,6 @@ function formatSeconds(total: number): string {
 }
 
 export function YouTubeSearchPage({
-  authStatus,
   selectedLanguage,
   onLanguageChange,
   onAudioOutputChange,
@@ -380,11 +376,7 @@ export function YouTubeSearchPage({
         translationEngine:
           payload.engine === 'cloudflare_ai' ? 'AI translation' : 'Direct transcript',
         sttEngine:
-          payload.sttEngine === 'elevenlabs_scribe'
-            ? 'Enhanced speech recognition'
-            : payload.sttEngine === 'cloudflare_whisper'
-              ? 'Voice transcription'
-              : 'Browser Speech',
+          payload.sttEngine === 'sarvam_saaras_v4' ? 'Sarvam Saaras V4' : 'Sarvam speech recognition',
       });
 
       if (!searchQuery) {
@@ -536,18 +528,12 @@ export function YouTubeSearchPage({
 
   return (
     <div className="space-y-10">
-      {/* Shared Local Language Interpreter configured for unlimited YouTube Voice Search */}
-      <YouTubeInterpreterConsole
-        title="Play your favorite You tube videos using Voice Search !!!"
-        description="Use local language interpreter to play your favorite You tube videos."
-        sttEndpoint="/api/youtube/stt"
-        interpretEndpoint="/api/youtube/interpret"
-        includeAutoLanguage
-        allowCloudflareVoice
-        authStatus={authStatus}
+      {/* Dedicated Sarvam interpreter for YouTube Search only */}
+      <SarvoInterpreter
+        title="Play your favorite YouTube videos using Voice Search !!!"
+        description="Speak naturally in your language. Sarvam captures your voice, Cloudflare translates your request, and Sarvam speaks the search result."
         selectedLanguage={interpreterLanguage}
         onLanguageChange={handleLanguageSelect}
-        currentTrack={null}
         onExecuteAction={handleInterpreterAction}
         onAudioOutputChange={onAudioOutputChange}
         history={history}

@@ -1047,127 +1047,72 @@ Rules:
 
 app.post('/api/youtube/stt', async (req, res) => {
   const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : '';
-  const rawMimeType =
-    typeof req.body?.mimeType === 'string' && req.body.mimeType.startsWith('audio/')
-      ? req.body.mimeType
-      : 'audio/webm';
-  const cleanMimeType = rawMimeType.split(';')[0].trim().toLowerCase() || 'audio/webm';
-  const languageCode =
-    typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim().slice(0, 12) : 'auto';
-  const langIso =
-    languageCode && languageCode !== 'auto'
-      ? languageCode.split('-')[0].toLowerCase().replace(/[^a-z]/g, '').slice(0, 3)
-      : '';
-
-  if (!audioBase64) {
-    res.status(400).json({ error: 'Audio data is required.' });
-    return;
-  }
-
+  const mime = typeof req.body?.mimeType === 'string' && req.body.mimeType.startsWith('audio/')
+    ? req.body.mimeType.split(';')[0].trim().toLowerCase() : 'audio/webm';
+  const requested = typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim() : 'unknown';
+  if (!audioBase64) { res.status(400).json({ error: 'Audio data is required.' }); return; }
+  const apiKey = process.env['SARVAM_API_KEY']?.trim();
+  if (!apiKey) { res.status(503).json({ error: 'SARVAM_API_KEY is not configured in Settings > Secrets.', code: 'SARVAM_NOT_CONFIGURED' }); return; }
   const buffer = Buffer.from(audioBase64, 'base64');
-  if (buffer.length === 0 || buffer.length > 6 * 1024 * 1024) {
-    res.status(400).json({ error: 'Audio recording is empty or too large (max 6 MB).' });
-    return;
-  }
-
-  const countWords = (text: string) =>
-    text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
-
-  let sttErrorMessage = '';
-
-  // 1) Primary: ElevenLabs Scribe STT for maximum multilingual word capture.
-  // If a forced language code fails or returns empty, retry automatically in auto-detect mode.
-  if (isElevenLabsConfigured()) {
-    const ext = cleanMimeType.includes('mp4') || cleanMimeType.includes('m4a')
-      ? 'm4a'
-      : cleanMimeType.includes('ogg')
-        ? 'ogg'
-        : cleanMimeType.includes('wav')
-          ? 'wav'
-          : cleanMimeType.includes('mpeg')
-            ? 'mp3'
-            : 'webm';
-    const attempts = langIso ? [langIso, ''] : [''];
-
-    for (const attemptLang of attempts) {
-      try {
-        const formData = new FormData();
-        formData.append('model_id', 'scribe_v1');
-        if (attemptLang) {
-          formData.append('language_code', attemptLang);
-        }
-        const blob = new Blob([buffer], { type: cleanMimeType });
-        formData.append('file', blob, `youtube-voice.${ext}`);
-
-        const resp = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
-          method: 'POST',
-          headers: {
-            'xi-api-key': process.env['ELEVENLABS_API_KEY'] || '',
-          },
-          body: formData,
-          signal: AbortSignal.timeout(45000),
-        });
-
-        if (resp.ok) {
-          const data = (await resp.json()) as { text?: string; language_code?: string };
-          const rawText = (data.text || '').trim();
-          // Strip bracketed/parenthesized non-speech tags emitted by Scribe (e.g. [music], [silence]).
-          const cleanedText = rawText
-            .replace(/\[[^\]]*\]/g, ' ')
-            .replace(/\([^)]*\)/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-          if (cleanedText) {
-            res.json({
-              text: cleanedText,
-              detectedLanguage: data.language_code || (attemptLang || ''),
-              engine: 'elevenlabs_scribe',
-              wordCount: countWords(cleanedText),
-            });
-            return;
-          }
-        } else {
-          const bodyText = await resp.text().catch(() => '');
-          sttErrorMessage = `ElevenLabs STT (${resp.status}): ${bodyText.slice(0, 160)}`;
-          console.error('YouTube ElevenLabs STT fallback status:', resp.status, attemptLang || 'auto');
-        }
-      } catch (err: any) {
-        sttErrorMessage = String(err?.message || err).slice(0, 180);
-        console.error('YouTube ElevenLabs STT fallback error:', sttErrorMessage);
-      }
-    }
-  }
-
-  // 2) Fallback / unlimited voice search: Cloudflare Workers AI Whisper
-  if (isCloudflareAIConfigured()) {
-    try {
-      const whisper = await transcribeWithCloudflareWhisper(buffer, cleanMimeType, languageCode);
-      if (whisper.text) {
-        res.json({
-          text: whisper.text,
-          detectedLanguage: whisper.detectedLanguage || langIso,
-          engine: 'cloudflare_whisper',
-          wordCount: countWords(whisper.text),
-        });
-        return;
-      }
-    } catch (err: any) {
-      sttErrorMessage = String(err?.message || err).slice(0, 200);
-      console.error('YouTube Cloudflare Whisper error:', sttErrorMessage);
-    }
-  }
-
-  if (!isElevenLabsConfigured() && !isCloudflareAIConfigured()) {
-    res.status(503).json({
-      error: 'Configure ELEVENLABS_API_KEY or CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN for server-side voice transcription.',
-      code: 'VOICE_STT_NOT_CONFIGURED',
+  if (!buffer.length || buffer.length > 6 * 1024 * 1024) { res.status(400).json({ error: 'Audio recording is empty or too large (max 6 MB).' }); return; }
+  const supported = new Set(['as-IN','bn-IN','brx-IN','doi-IN','en-IN','gu-IN','hi-IN','kn-IN','kok-IN','ks-IN','mai-IN','ml-IN','mni-IN','mr-IN','ne-IN','od-IN','pa-IN','sa-IN','sat-IN','sd-IN','ta-IN','te-IN','ur-IN']);
+  const languageCode = requested === 'auto' || requested === 'unknown' ? 'unknown' : requested === 'en-US' ? 'en-IN' : supported.has(requested) ? requested : 'unknown';
+  const ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a' : mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : mime.includes('mpeg') ? 'mp3' : mime.includes('aac') ? 'aac' : 'webm';
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: mime }), `youtube-voice.${ext}`);
+    form.append('model', 'saaras:v4');
+    form.append('mode', 'transcribe');
+    form.append('language_code', languageCode);
+    const upstream = await fetch('https://api.sarvam.ai/speech-to-text', {
+      method: 'POST', headers: { 'api-subscription-key': apiKey }, body: form,
+      signal: AbortSignal.timeout(45000),
     });
-    return;
+    const data = await upstream.json().catch(() => ({})) as { transcript?: string; language_code?: string; error?: { message?: string } | string; message?: string };
+    if (!upstream.ok) {
+      const detail = typeof data.error === 'string' ? data.error : data.error?.message || data.message || 'Sarvam speech recognition failed.';
+      throw new Error(`Sarvam Saaras STT (${upstream.status}): ${String(detail).slice(0, 220)}`);
+    }
+    const transcript = (data.transcript || '').trim();
+    if (!transcript) { res.status(422).json({ error: 'Sarvam did not detect any speech. Please try again.' }); return; }
+    res.json({ text: transcript, detectedLanguage: data.language_code || languageCode, engine: 'sarvam_saaras_v4', wordCount: transcript.split(/\s+/).filter(Boolean).length });
+  } catch (err: any) {
+    const detail = String(err?.message || err).slice(0, 240);
+    console.error('YouTube Sarvam Saaras STT error:', detail);
+    res.status(502).json({ error: detail });
   }
+});
 
-  res.status(502).json({
-    error: sttErrorMessage || 'Could not capture speech from the recording. Please try speaking again.',
-  });
+app.post('/api/sarvam/tts', async (req, res) => {
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
+  const languageCode = typeof req.body?.languageCode === 'string' ? req.body.languageCode.trim().slice(0, 12) : 'en-IN';
+  if (!text) { res.status(400).json({ error: 'Text is required for speech synthesis.' }); return; }
+  const apiKey = process.env['SARVAM_API_KEY']?.trim();
+  if (!apiKey) { res.status(503).json({ error: 'SARVAM_API_KEY is not configured in Settings > Secrets.', code: 'SARVAM_NOT_CONFIGURED' }); return; }
+  const allowed = new Set(['en-IN','hi-IN','bn-IN','gu-IN','kn-IN','ml-IN','mr-IN','od-IN','pa-IN','ta-IN','te-IN']);
+  if (!allowed.has(languageCode)) { res.status(400).json({ error: `Sarvam Bulbul V4 Flash does not support spoken replies in ${languageCode}.` }); return; }
+  try {
+    const upstream = await fetch('https://api.sarvam.ai/text-to-speech', {
+      method: 'POST',
+      headers: { 'api-subscription-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, model: 'bulbul:v4-flash', speaker: 'shubh_enhi_ads', language_code: languageCode, output_audio_codec: 'mp3', speech_sample_rate: 22050 }),
+      signal: AbortSignal.timeout(45000),
+    });
+    const data = await upstream.json().catch(() => ({})) as { audios?: string[]; error?: { message?: string } | string; message?: string };
+    if (!upstream.ok || !data.audios?.[0]) {
+      const detail = typeof data.error === 'string' ? data.error : data.error?.message || data.message || 'Sarvam speech synthesis failed.';
+      throw new Error(`Sarvam Bulbul TTS (${upstream.status}): ${String(detail).slice(0, 220)}`);
+    }
+    const audio = Buffer.from(data.audios[0], 'base64');
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', String(audio.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(audio);
+  } catch (err: any) {
+    const detail = String(err?.message || err).slice(0, 240);
+    console.error('YouTube Sarvam Bulbul TTS error:', detail);
+    res.status(502).json({ error: detail });
+  }
 });
 
 app.post('/api/youtube/interpret', async (req, res) => {
@@ -1235,7 +1180,7 @@ Rules:
 - Fix obvious speech-to-text phonetic misspellings only when unambiguous (e.g. Marathi/Hindi artist or film names). Keep original proper nouns accurate in Roman/English script so YouTube matches broadly.
 - In "filterKeywords", include 1-4 concise space-separated exact keywords (artist, movie, title, topic) to prioritize/filter matching YouTube results.
 - In "detectedLanguage", report the language name you recognized (e.g. "Marathi", "Hindi", "English", "Japanese").
-- In "responseText", write 1 short friendly spoken confirmation in the user's language suitable for ElevenLabs TTS.
+- In "responseText", write 1 short friendly spoken confirmation in the user's language suitable for Sarvam Bulbul V4 Flash speech.
 - In "englishTranslation", write the clear English meaning of what you are searching for.
 - Do not include markdown fences, comments, or extra prose outside the single JSON object.`,
             },

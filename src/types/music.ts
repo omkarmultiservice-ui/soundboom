@@ -188,7 +188,8 @@ export interface InterpreterTurn {
   categoryId?: string;
   responseText: string;
   englishTranslation: string;
-  voiceEngine: 'elevenlabs' | 'browser' | 'text';
+  voiceEngine: 'elevenlabs' | 'browser' | 'sarvam' | 'text';
+  voiceLatencyMs?: number;
 }
 
 export interface ShoppingProduct {
