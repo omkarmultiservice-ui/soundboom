@@ -15,10 +15,7 @@ import {
   type ShoppingSearchResponse,
 } from '../types/music';
 import { SetupNotice } from './SetupNotice';
-import {
-  YouTubeInterpreterConsole,
-  type InterpreterActionPayload,
-} from './YouTubeInterpreterConsole';
+import { SarvoInterpreter, type InterpreterActionPayload } from './SarvoInterpreter';
 
 interface ShoppingSearchPageProps {
   authStatus: AuthStatus | null;
@@ -372,22 +369,13 @@ export function ShoppingSearchPage({
       </section>
 
       {/* Local Language Interpreter Voice-Enabled Search Dialog directly below Text Search */}
-      <YouTubeInterpreterConsole
-        hideHeader
-        hideHistory
+      <SarvoInterpreter
+        title="Search Flipkart products in your language"
+        description="Speak or type naturally. Sarvam captures your voice, Cloudflare translates your request into product search terms, and Sarvam speaks a response to your search."
         sttEndpoint="/api/youtube/stt"
         interpretEndpoint="/api/shopping/interpret"
-        includeAutoLanguage={false}
-        allowCloudflareVoice
-        inputId="interpreter-text-shopping-search"
-        inputLabel={`Or type a Flipkart product search in ${interpreterLanguage.label}`}
-        textPlaceholder="e.g. Sony Dolby Atmos soundbar, LG OLED TV, Arijit Singh printed t-shirt…"
-        setupNoticeMessage="Enhanced multilingual speech capture, voice replies, and local-language product query translation are available when voice services are configured. Browser speech capture and direct Flipkart search work right away."
-        authStatus={authStatus}
         selectedLanguage={interpreterLanguage}
         onLanguageChange={handleLanguageSelect}
-        onTranscriptCaptured={(text) => setQueryInput(text)}
-        currentTrack={null}
         onExecuteAction={handleInterpreterAction}
         onAudioOutputChange={onAudioOutputChange}
         history={history}
