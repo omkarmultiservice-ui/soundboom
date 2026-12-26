@@ -51,7 +51,7 @@ export function isAllowedRequestOrigin(originHeader: string | undefined): boolea
     for (const host of [process.env['VERCEL_URL'], process.env['VERCEL_BRANCH_URL']]) {
       const value = host?.trim();
       if (!value) continue;
-      const normalizedHost = value.replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+      const normalizedHost = value.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
       if (normalizedHost) allowedOrigins.add(new URL(`https://${normalizedHost}`).origin);
     }
 
