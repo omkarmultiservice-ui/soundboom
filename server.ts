@@ -457,9 +457,11 @@ app.post('/api/admin/guest/reset-password', async (req, res) => {
  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
  if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
  try {
-  const password = await resetGuestUserPassword();
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (password.length < 12 || password.length > 128) { res.status(400).json({ error: 'Choose a guest password of 12–128 characters.' }); return; }
+  await resetGuestUserPassword(password);
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, password });
+  res.json({ ok: true });
  } catch (err: any) {
   if (String(err?.message || '').includes('Active guest account not found')) { res.status(404).json({ error: 'Active guest account not found. Create or activate it first.' }); return; }
   console.error('Admin guest password reset failed:', String(err?.message || err).slice(0,160));
