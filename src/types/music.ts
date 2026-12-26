@@ -221,7 +221,7 @@ export interface ShoppingSearchResponse {
   code?: string;
 }
 
-export type AppView = 'discover' | 'devotional' | 'concerts' | 'youtube' | 'shopping-search' | 'genres' | 'popular' | 'library' | 'interpreter';
+export type AppView = 'home' | 'discover' | 'devotional' | 'concerts' | 'youtube' | 'shopping-search' | 'genres' | 'popular' | 'library' | 'interpreter';
 
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';
