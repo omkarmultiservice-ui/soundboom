@@ -87,7 +87,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
       if(!response.ok) throw new Error(interpreted.error||'Could not interpret your request.');
       setStatus('Searching the YouTube catalog…');
       const feedback=await onExecuteAction({...interpreted,transcript:clean,sttEngine:engine,wordCount:interpreted.wordCount??clean.split(/\s+/).filter(Boolean).length});
-      const spoken=feedback||interpreted.responseText||'Your YouTube search is ready.';
+      const spoken=interpreted.responseText||feedback||'Your YouTube search is ready.';
       setResponseText(spoken); setStatus('Sarvam Bulbul V4 Flash is preparing your spoken response…');
       let voiceTime:number|undefined; let voiceEngine:InterpreterTurn['voiceEngine']='text';
       try {

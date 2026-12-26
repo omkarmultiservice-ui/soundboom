@@ -1131,22 +1131,8 @@ app.post('/api/youtube/interpret', async (req, res) => {
 
   const wordCount = transcript.split(/\s+/).filter(Boolean).length;
 
-  // Allow direct catalog search when Cloudflare Workers AI isn't configured yet.
   if (!isCloudflareAIConfigured()) {
-    res.json({
-      transcript,
-      languageCode,
-      languageName,
-      detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
-      action: 'youtube_search',
-      query: transcript.slice(0, 260),
-      filterKeywords: '',
-      categoryId: '',
-      responseText: `Searching YouTube for "${transcript.slice(0, 120)}".`,
-      englishTranslation: `Searching YouTube for "${transcript.slice(0, 120)}".`,
-      wordCount,
-      engine: 'direct',
-    });
+    res.status(503).json({ error: 'Cloudflare Workers AI is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Settings > Secrets.' });
     return;
   }
 
@@ -1219,21 +1205,7 @@ Rules:
 
     const jsonMatch = rawModelText.trim().match(/\{[\s\S]*\}/);
     if (!cloudflareResponse.ok || cloudflareData?.success === false || !jsonMatch) {
-      // Graceful fallback to direct transcript so voice search remains unlimited & uninterrupted
-      res.json({
-        transcript,
-        languageCode,
-        languageName,
-        detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
-        action: 'youtube_search',
-        query: transcript.slice(0, 260),
-        filterKeywords: '',
-        categoryId: '',
-        responseText: `Searching YouTube for "${transcript.slice(0, 120)}".`,
-        englishTranslation: `Searching YouTube for "${transcript.slice(0, 120)}".`,
-        wordCount,
-        engine: 'direct',
-      });
+      res.status(502).json({ error: 'Cloudflare Workers AI could not translate this request. Please try again.' });
       return;
     }
 
@@ -1272,20 +1244,7 @@ Rules:
     });
   } catch (err: any) {
     console.error('YouTube interpreter processing error:', String(err?.message || err).slice(0, 180));
-    res.json({
-      transcript,
-      languageCode,
-      languageName,
-      detectedLanguage: languageName === 'Auto-detect' ? 'Auto' : languageName,
-      action: 'youtube_search',
-      query: transcript.slice(0, 260),
-      filterKeywords: '',
-      categoryId: '',
-      responseText: `Searching YouTube for "${transcript.slice(0, 120)}".`,
-      englishTranslation: `Searching YouTube for "${transcript.slice(0, 120)}".`,
-      wordCount,
-      engine: 'direct',
-    });
+    res.status(502).json({ error: 'Cloudflare Workers AI could not process this request. Please try again.' });
   }
 });
 
