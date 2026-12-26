@@ -16,6 +16,9 @@ import {
   authenticateUser,
   getUserById,
   updateUserPassword,
+  listUsers,
+  setUserStatus,
+  deleteUser,
 } from './server/adminAuth.ts';
 import dotenv from 'dotenv';
 import { App } from '@tinyhttp/app';
@@ -305,6 +308,11 @@ function requestHasValidOrigin(req: any): boolean {
     return actual === expected || isAllowedRequestOrigin(origin);
   } catch { return false; }
 }
+async function requireActiveAdmin(req: any): Promise<string | null> {
+ const userId = readAdminSession(req.cookies?.[adminCookieName()]);
+ if (!userId) return null;
+ return await getAdminById(userId) ? userId : null;
+}
 app.get('/api/admin/session', async (req, res) => {
   try {
     const userId = readAdminSession(req.cookies?.[adminCookieName()]);
@@ -421,6 +429,33 @@ app.post('/api/admin/change-password', async (req, res) => {
     res.status(503).json({ error: 'Could not update the password. Please try again.' });
   }
 });
+
+app.get('/api/admin/users', async (req, res) => {
+ if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
+ try { res.setHeader('Cache-Control', 'no-store'); res.json({ users: await listUsers() }); }
+ catch (err: any) { console.error('Admin user list failed:', String(err?.message || err).slice(0,160)); res.status(503).json({ error: 'Could not load users.' }); }
+});
+app.patch('/api/admin/users/:id/status', async (req, res) => {
+ if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+ if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
+ const status = req.body?.status;
+ if (status !== 'Active' && status !== 'Inactive') { res.status(400).json({ error: 'Status must be Active or Inactive.' }); return; }
+ try {
+  const updated = await setUserStatus(String(req.params['id'] || ''), status);
+  if (!updated) { res.status(404).json({ error: 'User not found.' }); return; }
+  res.json({ ok: true, status });
+ } catch (err: any) { console.error('Admin user status update failed:', String(err?.message || err).slice(0,160)); res.status(503).json({ error: 'Could not update user status.' }); }
+});
+app.delete('/api/admin/users/:id', async (req, res) => {
+ if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+ if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
+ try {
+  const deleted = await deleteUser(String(req.params['id'] || ''));
+  if (!deleted) { res.status(404).json({ error: 'User not found.' }); return; }
+  res.json({ ok: true });
+ } catch (err: any) { console.error('Admin user deletion failed:', String(err?.message || err).slice(0,160)); res.status(503).json({ error: 'Could not delete user.' }); }
+});
+
 app.post('/api/admin/logout', (req, res) => {
   if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
   clearAdminCookie(res);
