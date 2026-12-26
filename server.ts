@@ -1,6 +1,9 @@
 import path from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
 import {
   authenticateAdmin,
+  createInitialAdmin,
+  hasAdminAccount,
   diagnoseAdminDatabase,
   adminCookieName,
   adminSessionMaxAge,
@@ -301,7 +304,12 @@ function requestHasValidOrigin(req: any): boolean {
 app.get('/api/admin/session', async (req, res) => {
   try {
     const userId = readAdminSession(req.cookies?.[adminCookieName()]);
-    if (!userId) { res.json({ authenticated: false }); return; }
+    if (!userId) {
+      const setupRequired = !(await hasAdminAccount());
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ authenticated: false, setupRequired });
+      return;
+    }
     const user = await getAdminById(userId);
     if (!user) { clearAdminCookie(res); res.json({ authenticated: false }); return; }
     res.setHeader('Cache-Control', 'no-store');
@@ -311,6 +319,34 @@ app.get('/api/admin/session', async (req, res) => {
     res.status(503).json({ authenticated: false, error: 'Admin authentication is not configured. Check the TiDB environment variables.' });
   }
 });
+app.post('/api/admin/initial-setup', async (req, res) => {
+  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+  const configuredToken = process.env['ADMIN_SETUP_TOKEN'] || '';
+  const suppliedToken = typeof req.body?.setupToken === 'string' ? req.body.setupToken : '';
+  if (configuredToken.length < 32) { res.status(503).json({ error: 'Initial Admin setup is not enabled. Configure ADMIN_SETUP_TOKEN in Vercel first.' }); return; }
+  const expected = Buffer.from(configuredToken);
+  const supplied = Buffer.from(suppliedToken);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) { res.status(403).json({ error: 'Invalid setup token.' }); return; }
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 20) : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!phone || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length < 12 || password.length > 128) {
+    res.status(400).json({ error: 'Enter a phone number, valid email, and password of 12–128 characters.' }); return;
+  }
+  try {
+    if (await hasAdminAccount()) { res.status(409).json({ error: 'An Admin account already exists. Initial setup is closed.' }); return; }
+    const user = await createInitialAdmin({ phone, email, password });
+    setCookie(res, adminCookieName(), createAdminSession(user.id), adminCookieOptions());
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ ok: true, user: { id: user.id, phone: user.phone, email: user.email, mustChangePassword: true } });
+  } catch (err: any) {
+    const message = String(err?.message || '');
+    if (/already been created/i.test(message)) { res.status(409).json({ error: 'An Admin account already exists. Initial setup is closed.' }); return; }
+    console.error('Initial Admin setup failed:', message.slice(0, 180));
+    res.status(503).json({ error: 'Could not create the initial Admin account. Check the database connection and unique phone/email values.' });
+  }
+});
+
 app.post('/api/admin/login', async (req, res) => {
   if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
   const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim().slice(0,255) : '';
