@@ -5,7 +5,7 @@ interface HomePageProps { onNavigate: (view: AppView) => void; }
 
 const catalogs = [
   { name: 'Spotify', description: 'Find songs, artists, albums and playlists. Discover music and play your next favourite.', view: 'discover' as AppView, logo: 'https://cdn.simpleicons.org/spotify/1DB954', action: 'Search music', color: 'border-[#1DB954]/25 hover:border-[#1DB954]/60' },
-  { name: 'Flipkart', description: 'Find products by simply saying what you need. Explore product matches from your voice request.', view: 'shopping-search' as AppView, logo: 'https://cdn.simpleicons.org/flipkart/2874F0', action: 'Find products', color: 'border-[#2874F0]/25 hover:border-[#2874F0]/60' },
+  { name: 'Flipkart', description: 'Find products by simply saying what you need. Explore product matches from your voice request.', view: 'shopping-search' as AppView, logo: 'https://upload.wikimedia.org/wikipedia/commons/6/69/Flipkart_Logo_as_of_2025.png', action: 'Find products', color: 'border-[#2874F0]/25 hover:border-[#2874F0]/60' },
   { name: 'YouTube', description: 'Search videos, performances, music and more using the language you speak every day.', view: 'youtube' as AppView, logo: 'https://cdn.simpleicons.org/youtube/FF0033', action: 'Search videos', color: 'border-[#FF0033]/25 hover:border-[#FF0033]/60' },
 ];
 const features = [
