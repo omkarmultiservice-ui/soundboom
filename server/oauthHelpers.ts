@@ -23,12 +23,12 @@ function getSecret(): Buffer {
 
 export function getAppUrl(): string {
   const raw = process.env['APP_URL'] || ((process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']) ? `https://${process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']}` : 'http://localhost:3000');
-  return raw.replace(/\\/+$/, '');
+  return raw.replace(/\/+$/, '');
 }
 
 export function getRedirectUri(callbackPath = '/auth/callback'): string {
   const explicit = process.env['SPOTIFY_REDIRECT_URI']?.trim() || process.env['REDIRECT_URI']?.trim() || '';
-  if (explicit) return explicit.replace(/\\/+$/, '');
+  if (explicit) return explicit.replace(/\/+$/, '');
   return `${getAppUrl()}${callbackPath}`;
 }
 
