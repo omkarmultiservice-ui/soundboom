@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { ArtworkImage } from './components/ArtworkImage';
 import { Header } from './components/Header';
+import { HomePage } from './components/HomePage';
 import { SarvoInterpreter } from './components/SarvoInterpreter';
 import { LiveConcerts } from './components/LiveConcerts';
 import { PlayerBar } from './components/PlayerBar';
@@ -33,7 +34,7 @@ const FAVORITES_STORAGE_KEY = 'soundbox_favorites_v1';
 const LANGUAGE_STORAGE_KEY = 'soundbox_language_v1';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('discover');
+  const [activeView, setActiveView] = useState<AppView>('home');
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
 
@@ -561,6 +562,7 @@ export default function App() {
         className="flex md:hidden items-center gap-1 overflow-x-auto border-b border-[rgba(243,242,238,0.08)] px-4 py-2"
       >
         {([
+          { id: 'home', label: 'Home' },
           { id: 'discover', label: 'Discover' },
           { id: 'devotional', label: 'Devotional & Old Marathi' },
           { id: 'concerts', label: 'Live Concerts' },
@@ -606,6 +608,9 @@ export default function App() {
           </div>
         )}
 
+
+        {/* ==================== HOME / UNIFIED VOICE SEARCH ==================== */}
+        {activeView === 'home' && <HomePage onNavigate={setActiveView} />}
 
         {/* ==================== DISCOVER VIEW ==================== */}
         {activeView === 'discover' && (
