@@ -252,3 +252,48 @@ export async function recordAdminLogin(userId: string): Promise<void> {
     [userId],
   );
 }
+
+
+export async function createUserAccount(input: { phone: string; email: string; password: string }): Promise<AdminUser> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+  const id = crypto.randomUUID();
+  await getPool().execute(
+    \`INSERT INTO \u0060\${database}\u0060.\u0060users\u0060 (id, phone, email, password_hash, role, account_status, must_change_password, updated_at)
+     VALUES (?, ?, ?, ?, 'User', 'Active', 1, CURRENT_TIMESTAMP(3))\`,
+    [id, input.phone, input.email, passwordHash],
+  );
+  return { id, phone: input.phone, email: input.email, role: 'User', account_status: 'Active', must_change_password: 1 };
+}
+export async function authenticateUser(identifier: string, password: string): Promise<AdminUser | null> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const [rows] = await getPool().execute(
+    \`SELECT id, phone, email, password_hash, role, account_status, must_change_password FROM \u0060\${database}\u0060.\u0060users\u0060 WHERE (phone = ? OR email = ?) AND role = 'User' LIMIT 1\`,
+    [identifier, identifier],
+  );
+  const user = (rows as Array<AdminUser & { password_hash: string }>)[0];
+  if (!user || user.account_status !== 'Active' || !(await argon2.verify(user.password_hash, password))) return null;
+  const { password_hash: _passwordHash, ...safeUser } = user;
+  return safeUser;
+}
+export async function getUserById(userId: string): Promise<AdminUser | null> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const [rows] = await getPool().execute(
+    \`SELECT id, phone, email, role, account_status, must_change_password FROM \u0060\${database}\u0060.\u0060users\u0060 WHERE id = ? AND role = 'User' LIMIT 1\`,
+    [userId],
+  );
+  const user = (rows as AdminUser[])[0];
+  return user && user.account_status === 'Active' ? user : null;
+}
+export async function updateUserPassword(userId: string, password: string): Promise<void> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+  await getPool().execute(
+    \`UPDATE \u0060\${database}\u0060.\u0060users\u0060 SET password_hash = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND role = 'User' AND account_status = 'Active'\`,
+    [passwordHash, userId],
+  );
+}
