@@ -145,7 +145,22 @@ export async function diagnoseAdminDatabase(): Promise<{
     else if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') issue = 'database_host_unreachable';
     else if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED') issue = 'database_connection_timeout_or_refused';
     else if (/CERT|SSL|TLS/i.test(code + ' ' + String(error?.message || ''))) issue = 'database_tls_certificate_error';
-    return { environment, connection: 'failed', schema: 'not_checked', issue };
+    const rawMessage = String(error?.message || error || 'Unknown database connection error');
+    // Return only the driver error code and a short message. Never include
+    // connection options, passwords, or certificate contents in diagnostics.
+    const safeMessage = rawMessage
+      .replace(/password\\s*[:=]\\s*[^\\s,;]+/gi, 'password=[redacted]')
+      .replace(/(using password:)\\s*(yes|no)/gi, '$1 [redacted]')
+      .slice(0, 180);
+    return {
+      environment,
+      connection: 'failed',
+      schema: 'not_checked',
+      issue,
+      errorCode: code || 'NO_DRIVER_CODE',
+      errorName: String(error?.name || 'Error').slice(0, 60),
+      errorMessage: safeMessage,
+    };
   }
 }
 
