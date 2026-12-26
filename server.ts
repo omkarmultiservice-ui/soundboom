@@ -330,7 +330,7 @@ app.post('/api/admin/initial-setup', async (req, res) => {
   const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 20) : '';
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  if (!phone || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length < 12 || password.length > 128) {
+  if (!phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12 || password.length > 128) {
     res.status(400).json({ error: 'Enter a phone number, valid email, and password of 12–128 characters.' }); return;
   }
   try {
