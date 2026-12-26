@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import { ArtworkImage } from './components/ArtworkImage';
 import { Header } from './components/Header';
-import { AdminAccess } from './components/AdminAccess';
+import { AdminAccess, type AdminSession } from './components/AdminAccess';
+import { MyProfile } from './components/MyProfile';
 import { HomePage } from './components/HomePage';
 import { SarvoInterpreter } from './components/SarvoInterpreter';
 import { LiveConcerts } from './components/LiveConcerts';
@@ -37,13 +38,16 @@ const LANGUAGE_STORAGE_KEY = 'soundbox_language_v1';
 export default function App() {
   const [activeView, setActiveViewRaw] = useState<AppView>('home');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [accountSession, setAccountSession] = useState<AdminSession>({ authenticated: false });
   const setActiveView = useCallback((view: AppView) => {
-    if (!isAdmin && !['home', 'concerts', 'devotional'].includes(view)) return;
+    if (!isAdmin && !accountSession.authenticated && !['home', 'concerts', 'devotional'].includes(view)) return;
+    if (view === 'profile' && !accountSession.authenticated) return;
     setActiveViewRaw(view);
-  }, [isAdmin]);
+  }, [isAdmin, accountSession.authenticated]);
   useEffect(() => {
-    if (!isAdmin && !['home', 'concerts', 'devotional'].includes(activeView)) setActiveViewRaw('home');
-  }, [activeView, isAdmin]);
+    if (!isAdmin && !accountSession.authenticated && !['home', 'concerts', 'devotional'].includes(activeView)) setActiveViewRaw('home');
+    if (activeView === 'profile' && !accountSession.authenticated) setActiveViewRaw('home');
+  }, [activeView, isAdmin, accountSession.authenticated]);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
 
@@ -557,7 +561,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0e0f12] text-[#f3f2ee] flex flex-col">
-      <AdminAccess onSessionChange={(session) => setIsAdmin(session.authenticated && session.role === 'Admin')} />
+      <AdminAccess onSessionChange={(session) => { setAccountSession(session); setIsAdmin(session.authenticated && session.role === 'Admin'); }} />
       <Header
         activeView={activeView}
         onNavigate={setActiveView}
@@ -565,6 +569,7 @@ export default function App() {
         onAuthChanged={handleAuthChanged}
         onShowSetupError={setSetupError}
         isAdmin={isAdmin}
+        isLoggedIn={accountSession.authenticated}
       />
 
       {/* Mobile compact navigation */}
@@ -582,6 +587,7 @@ export default function App() {
           { id: 'genres', label: 'Genres' },
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
+          ...(accountSession.authenticated ? [{ id: 'profile' as AppView, label: 'My Profile' }] : []),
         ] as Array<{ id: AppView; label: string }>).filter((item) => isAdmin || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => (
           <button
             key={item.id}
@@ -619,6 +625,10 @@ export default function App() {
           </div>
         )}
 
+
+        {activeView === 'profile' && accountSession.authenticated && accountSession.user && (
+          <MyProfile user={accountSession.user} onPasswordChanged={() => setAccountSession(current => current.authenticated ? { ...current, user: current.user ? { ...current.user, mustChangePassword: false } : undefined } : current)} />
+        )}
 
         {/* ==================== HOME / UNIFIED VOICE SEARCH ==================== */}
         {activeView === 'home' && <HomePage onNavigate={setActiveView} />}
