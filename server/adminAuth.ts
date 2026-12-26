@@ -279,7 +279,17 @@ export async function getUserById(userId: string): Promise<AdminUser | null> {
  const user = (rows as AdminUser[])[0];
  return user && user.account_status === 'Active' ? user : null;
 }
-export async function getUserStats(): Promise<{ totalUsers: number; activeUsers: number; inactiveUsers: number; mostRecentLogin: string | null }> {\n const database = process.env['DB_NAME']?.trim() || 'SoundBox';\n if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');\n const [rows] = await getPool().execute(\n  \"SELECT COUNT(*) AS total_users, SUM(account_status = 'Active') AS active_users, SUM(account_status <> 'Active') AS inactive_users, MAX(last_login_at) AS most_recent_login FROM \" + database + \".users WHERE role = 'User'\"\n );\n const row = (rows as Array<{total_users:number;active_users:number|null;inactive_users:number|null;most_recent_login:Date|string|null}>)[0];\n return { totalUsers:Number(row?.total_users||0), activeUsers:Number(row?.active_users||0), inactiveUsers:Number(row?.inactive_users||0), mostRecentLogin:row?.most_recent_login ? new Date(row.most_recent_login).toISOString() : null };\n}\n\nexport async function listUsers(): Promise<Array<Pick<AdminUser, 'id' | 'phone' | 'email' | 'account_status' | 'must_change_password'>>> {
+export async function getUserStats(): Promise<{ totalUsers: number; activeUsers: number; inactiveUsers: number; mostRecentLogin: string | null }> {
+ const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+ if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+ const [rows] = await getPool().execute(
+  `SELECT COUNT(*) AS total_users, SUM(account_status = 'Active') AS active_users, SUM(account_status <> 'Active') AS inactive_users, MAX(last_login_at) AS most_recent_login FROM \`${database}\`.\`users\` WHERE role = 'User'`
+ );
+ const row = (rows as Array<{total_users:number;active_users:number|null;inactive_users:number|null;most_recent_login:Date|string|null}>)[0];
+ return { totalUsers:Number(row?.total_users||0), activeUsers:Number(row?.active_users||0), inactiveUsers:Number(row?.inactive_users||0), mostRecentLogin:row?.most_recent_login ? new Date(row.most_recent_login).toISOString() : null };
+}
+
+export async function listUsers(): Promise<Array<Pick<AdminUser, 'id' | 'phone' | 'email' | 'account_status' | 'must_change_password'>>> {
  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
  const [rows] = await getPool().execute("SELECT id, phone, email, account_status, must_change_password FROM \`" + database + "\`.\`users\` WHERE role = 'User' ORDER BY updated_at DESC");
