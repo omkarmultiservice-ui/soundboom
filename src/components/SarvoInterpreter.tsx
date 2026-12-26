@@ -23,7 +23,7 @@ export interface InterpreterActionPayload {
 }
 interface Props {
   selectedLanguage: LocalLanguage; onLanguageChange: (language: LocalLanguage) => void;
-  onExecuteAction: (payload: InterpreterActionPayload) => Promise<string | void> | string | void;
+  onExecuteAction: (payload: InterpreterActionPayload) => Promise<string | { matchingCount: number } | void> | string | { matchingCount: number } | void;
   onAudioOutputChange: (deviceId: string, label: string | null) => void;
   history: InterpreterTurn[]; onAddTurn: (turn: InterpreterTurn) => void; onClearHistory: () => void;
   title?: string; description?: string;
@@ -37,6 +37,26 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 const TTS_CODES = new Set(['en-IN','hi-IN','bn-IN','gu-IN','kn-IN','ml-IN','mr-IN','od-IN','pa-IN','ta-IN','te-IN']);
 const LANGUAGE_CODES: Record<string,string> = { english:'en-IN', hindi:'hi-IN', marathi:'mr-IN', bengali:'bn-IN', gujarati:'gu-IN', kannada:'kn-IN', malayalam:'ml-IN', punjabi:'pa-IN', tamil:'ta-IN', telugu:'te-IN', odia:'od-IN' };
+function matchingCountSpeech(count: number, language: string): { spoken: string; english: string } {
+  const key = language.toLowerCase().replace(/-.*/, '').trim();
+  const messages: Record<string, { found: (n: number) => string; none: string }> = {
+    en: { found: n => `I found ${n} matching YouTube videos.`, none: 'I could not find any matching YouTube videos.' },
+    hi: { found: n => `आपकी खोज से ${n} मिलते-जुलते YouTube वीडियो मिले हैं।`, none: 'आपकी खोज से कोई मिलता-जुलता YouTube वीडियो नहीं मिला।' },
+    mr: { found: n => `तुमच्या शोधाशी जुळणारे ${n} YouTube व्हिडिओ सापडले आहेत।`, none: 'तुमच्या शोधाशी जुळणारे YouTube व्हिडिओ सापडले नाहीत।' },
+    bn: { found: n => `আপনার অনুসন্ধানে ${n}টি মিলে যাওয়া YouTube ভিডিও পাওয়া গেছে।`, none: 'আপনার অনুসন্ধানে মিলে যাওয়া কোনো YouTube ভিডিও পাওয়া যায়নি।' },
+    gu: { found: n => `તમારી શોધમાં ${n} મેળ ખાતા YouTube વિડિયો મળ્યા છે.`, none: 'તમારી શોધમાં મેળ ખાતો કોઈ YouTube વિડિયો મળ્યો નથી.' },
+    kn: { found: n => `ನಿಮ್ಮ ಹುಡುಕಾಟಕ್ಕೆ ಹೊಂದುವ ${n} YouTube ವೀಡಿಯೊಗಳು ಸಿಕ್ಕಿವೆ.`, none: 'ನಿಮ್ಮ ಹುಡುಕಾಟಕ್ಕೆ ಹೊಂದುವ YouTube ವೀಡಿಯೊಗಳು ಸಿಗಲಿಲ್ಲ.' },
+    ml: { found: n => `നിങ്ങളുടെ തിരച്ചിലിന് അനുയോജ്യമായ ${n} YouTube വീഡിയോകൾ കണ്ടെത്തി.`, none: 'നിങ്ങളുടെ തിരച്ചിലിന് അനുയോജ്യമായ YouTube വീഡിയോകൾ കണ്ടെത്താനായില്ല.' },
+    pa: { found: n => `ਤੁਹਾਡੀ ਖੋਜ ਨਾਲ ਮਿਲਦੇ ${n} YouTube ਵੀਡੀਓ ਮਿਲੇ ਹਨ।`, none: 'ਤੁਹਾਡੀ ਖੋਜ ਨਾਲ ਮਿਲਦਾ ਕੋਈ YouTube ਵੀਡੀਓ ਨਹੀਂ ਮਿਲਿਆ।' },
+    ta: { found: n => `உங்கள் தேடலுக்குப் பொருந்தும் ${n} YouTube காணொளிகள் கிடைத்துள்ளன.`, none: 'உங்கள் தேடலுக்குப் பொருந்தும் YouTube காணொளிகள் எதுவும் கிடைக்கவில்லை.' },
+    te: { found: n => `మీ శోధనకు సరిపోలిన ${n} YouTube వీడియోలు దొరికాయి.`, none: 'మీ శోధనకు సరిపోలిన YouTube వీడియోలు ఏవీ దొరకలేదు.' },
+    od: { found: n => `ଆପଣଙ୍କ ସନ୍ଧାନ ସହ ମେଳ ଖାଉଥିବା ${n}ଟି YouTube ଭିଡିଓ ମିଳିଛି।`, none: 'ଆପଣଙ୍କ ସନ୍ଧାନ ସହ ମେଳ ଖାଉଥିବା କୌଣସି YouTube ଭିଡିଓ ମିଳିଲା ନାହିଁ।' },
+  };
+  const english = count > 0 ? `I found ${count} matching YouTube videos.` : 'I could not find any matching YouTube videos.';
+  const localized = messages[key];
+  return { spoken: localized ? (count > 0 ? localized.found(count) : localized.none) : english, english };
+}
+
 
 export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecuteAction, onAudioOutputChange, history, onAddTurn, onClearHistory, title = 'Play your favorite YouTube videos using Voice Search !!!', description = 'Speak naturally in your language and SoundBoom will find the right YouTube videos.' }: Props) {
   const [inputs,setInputs] = useState<AudioDevice[]>([]);
@@ -160,21 +180,29 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
       const interpreted=await response.json() as InterpreterActionPayload & {error?:string};
       if(!response.ok) throw new Error(interpreted.error||'Could not interpret your request.');
       setStatus('Searching the YouTube catalog…');
-      const feedback=await onExecuteAction({...interpreted,transcript:clean,sttEngine:engine,wordCount:interpreted.wordCount??clean.split(/\s+/).filter(Boolean).length});
-      const spoken=interpreted.responseText||feedback||'Your YouTube search is ready.';
+      const feedback=await onExecuteAction({...interpreted,transcript:clean,sttEngine:engine,wordCount:interpreted.wordCount??clean.split(/\\s+/).filter(Boolean).length});
+      const matchingCount = feedback && typeof feedback === 'object' ? feedback.matchingCount : undefined;
+      const countSpeech = typeof matchingCount === 'number'
+        ? matchingCountSpeech(matchingCount, interpreted.detectedLanguage || selectedLanguage.label)
+        : null;
+      const feedbackText = typeof feedback === 'string' ? feedback : '';
+      const spoken = countSpeech
+        ? [interpreted.responseText, countSpeech.spoken].filter(Boolean).join(' ')
+        : (interpreted.responseText || feedbackText || 'Your YouTube search is ready.');
+      const spokenEnglish = countSpeech?.english || interpreted.englishTranslation || spoken;
       setResponseText(spoken); setStatus('Sarvam Bulbul V4 Flash is preparing your spoken response…');
       let voiceTime:number|undefined; let voiceEngine:InterpreterTurn['voiceEngine']='text';
       try {
         const detected=(interpreted.detectedLanguage||selectedLanguage.label).toLowerCase();
         const ttsCode=TTS_CODES.has(code)?code:(LANGUAGE_CODES[detected]||code);
-        voiceTime=await speak(spoken,ttsCode,interpreted.englishTranslation||spoken);
+        voiceTime=await speak(spoken,ttsCode,spokenEnglish);
         voiceEngine='sarvam'; setStatus('Sarvam voice response ready');
       } catch(e:any) { setError(e?.message||'Sarvam voice response failed. Written response is available.'); setStatus('Written response ready; voice generation failed.'); }
       onAddTurn({
         id:String(Date.now()),timestamp:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),
         languageName:selectedLanguage.nativeLabel,transcript:clean,action:interpreted.action||'youtube_search',
         query:interpreted.query,categoryId:interpreted.categoryId,responseText:spoken,
-        englishTranslation:interpreted.englishTranslation||'',voiceEngine,
+        englishTranslation:spokenEnglish,voiceEngine,
         ...(voiceTime===undefined?{}:{voiceLatencyMs:voiceTime}),
       });
     } catch(e:any) { setError(e?.message||'Interpreter request failed.'); setStatus('Interpreter request failed'); }
