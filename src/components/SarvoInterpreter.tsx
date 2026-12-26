@@ -27,6 +27,7 @@ interface Props {
   onAudioOutputChange: (deviceId: string, label: string | null) => void;
   history: InterpreterTurn[]; onAddTurn: (turn: InterpreterTurn) => void; onClearHistory: () => void;
   title?: string; description?: string;
+  sttEndpoint?: string; interpretEndpoint?: string;
 }
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
