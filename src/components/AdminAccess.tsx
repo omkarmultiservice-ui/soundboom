@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
-type AdminSession = { authenticated: boolean; setupRequired?: boolean; user?: { email: string; phone: string; mustChangePassword: boolean }; error?: string };
+export type AdminSession = { authenticated: boolean; setupRequired?: boolean; user?: { email: string; phone: string; mustChangePassword: boolean }; error?: string };
 
-export function AdminAccess() {
+interface AdminAccessProps { onSessionChange?: (session: AdminSession) => void; }
+
+export function AdminAccess({ onSessionChange }: AdminAccessProps) {
   const [session, setSession] = useState<AdminSession>({ authenticated: false });
   const [open, setOpen] = useState(false);
   const [identifier, setIdentifier] = useState('');
@@ -21,6 +23,7 @@ export function AdminAccess() {
       const response = await fetch('/api/admin/session', { credentials: 'include', cache: 'no-store' });
       const data = await response.json() as AdminSession;
       setSession(data);
+      onSessionChange?.(data);
       if (data.authenticated) setOpen(true);
     } catch { /* Admin access remains available through the sign-in control. */ }
   };
@@ -61,7 +64,7 @@ export function AdminAccess() {
   const logout = async () => {
     setBusy(true);
     try { await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' }); }
-    finally { setSession({ authenticated: false }); setOpen(false); setBusy(false); }
+    finally { const signedOut = { authenticated: false }; setSession(signedOut); onSessionChange?.(signedOut); setOpen(false); setBusy(false); }
   };
 
   return <>
