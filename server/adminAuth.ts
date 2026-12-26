@@ -38,8 +38,8 @@ function getPool(): mysql.Pool {
     } else if (fs.existsSync(caSetting)) {
       ca = fs.readFileSync(caSetting, 'utf8');
     } else {
-      const body = caSetting.replace(/\\s+/g, '');
-      ca = `-----BEGIN CERTIFICATE-----\\n${body}\\n-----END CERTIFICATE-----\\n`;
+      const body = caSetting.replace(/\s+/g, '');
+      ca = `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
     }
     ssl = { ca, rejectUnauthorized: true };
   }
