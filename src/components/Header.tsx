@@ -8,6 +8,7 @@ interface HeaderProps {
   authStatus: AuthStatus | null;
   onAuthChanged: () => void;
   onShowSetupError: (message: string) => void;
+  isAdmin: boolean;
 }
 
 const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
@@ -28,6 +29,7 @@ export function Header({
   authStatus,
   onAuthChanged,
   onShowSetupError,
+  isAdmin,
 }: HeaderProps) {
   const [connecting, setConnecting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -155,7 +157,7 @@ export function Header({
           aria-label="Primary"
           className="hidden md:flex h-full items-center gap-4 lg:gap-6 text-sm font-medium overflow-x-auto"
         >
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => isAdmin || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => {
             const isActive = activeView === item.id;
             return (
               <button
