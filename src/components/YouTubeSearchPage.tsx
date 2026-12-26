@@ -384,10 +384,7 @@ export function YouTubeSearchPage({
       }
 
       const found = await handleSearchYouTube(searchQuery, filterKeywords);
-      if (found.length === 0) {
-        return 'I could not find matching YouTube videos for that query. Try speaking a few more keywords.';
-      }
-      return `Found ${found.length} matching YouTube videos for ${searchQuery}. Select any URL below to play.`;
+      return { matchingCount: found.length };
     },
     [handleSearchYouTube, interpreterLanguage.label],
   );
