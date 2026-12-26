@@ -39,15 +39,22 @@ export default function App() {
   const [activeView, setActiveViewRaw] = useState<AppView>('home');
   const [isAdmin, setIsAdmin] = useState(false);
   const [accountSession, setAccountSession] = useState<AdminSession>({ authenticated: false });
+  // The designated guest account gets the same page-navigation access as Admin,
+  // without receiving any Admin-only API permissions or management controls.
+  const isGuestUser = accountSession.authenticated && accountSession.role === 'User' && (
+    accountSession.user?.phone.replace(/\\D/g, '') === '9999999999' ||
+    accountSession.user?.email.toLowerCase() === 'xxx@gmail.com'
+  );
+  const hasFullPageAccess = isAdmin || isGuestUser;
   const setActiveView = useCallback((view: AppView) => {
-    if (!isAdmin && !['home', 'concerts', 'devotional', 'profile'].includes(view)) return;
+    if (!hasFullPageAccess && !['home', 'concerts', 'devotional', 'profile'].includes(view)) return;
     if (view === 'profile' && !accountSession.authenticated) return;
     setActiveViewRaw(view);
-  }, [isAdmin, accountSession.authenticated]);
+  }, [hasFullPageAccess, accountSession.authenticated]);
   useEffect(() => {
-    if (!isAdmin && !['home', 'concerts', 'devotional', 'profile'].includes(activeView)) setActiveViewRaw('home');
+    if (!hasFullPageAccess && !['home', 'concerts', 'devotional', 'profile'].includes(activeView)) setActiveViewRaw('home');
     if (activeView === 'profile' && !accountSession.authenticated) setActiveViewRaw('home');
-  }, [activeView, isAdmin, accountSession.authenticated]);
+  }, [activeView, hasFullPageAccess, accountSession.authenticated]);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
 
@@ -568,7 +575,7 @@ export default function App() {
         authStatus={authStatus}
         onAuthChanged={handleAuthChanged}
         onShowSetupError={setSetupError}
-        isAdmin={isAdmin}
+        isAdmin={hasFullPageAccess}
         isLoggedIn={accountSession.authenticated}
       />
 
@@ -588,7 +595,7 @@ export default function App() {
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
           ...(accountSession.authenticated ? [{ id: 'profile' as AppView, label: 'My Profile' }] : []),
-        ] as Array<{ id: AppView; label: string }>).filter((item) => isAdmin || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => (
+        ] as Array<{ id: AppView; label: string }>).filter((item) => hasFullPageAccess || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => (
           <button
             key={item.id}
             type="button"
