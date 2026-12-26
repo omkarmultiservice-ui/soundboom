@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   authenticateAdmin,
+  diagnoseAdminDatabase,
   adminCookieName,
   adminSessionMaxAge,
   createAdminSession,
@@ -270,6 +271,16 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+
+app.get('/api/admin/diagnostics', async (_req, res) => {
+  try {
+    const result = await diagnoseAdminDatabase();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch {
+    res.status(500).json({ issue: 'diagnostics_failed' });
+  }
+});
 
  // ---------- SoundBox Admin Authentication ----------
 function adminCookieOptions() {
