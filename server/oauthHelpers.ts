@@ -23,12 +23,12 @@ function getSecret(): Buffer {
 
 export function getAppUrl(): string {
   const raw = process.env['APP_URL'] || ((process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']) ? `https://${process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']}` : 'http://localhost:3000');
-  return raw.replace(/\/+$/, '');
+  return raw.replace(/\\/+$/, '');
 }
 
 export function getRedirectUri(callbackPath = '/auth/callback'): string {
   const explicit = process.env['SPOTIFY_REDIRECT_URI']?.trim() || process.env['REDIRECT_URI']?.trim() || '';
-  if (explicit) return explicit.replace(/\/+$/, '');
+  if (explicit) return explicit.replace(/\\/+$/, '');
   return `${getAppUrl()}${callbackPath}`;
 }
 
@@ -40,8 +40,22 @@ export function isAllowedRequestOrigin(originHeader: string | undefined): boolea
   if (!originHeader) return false;
   try {
     const reqOrigin = new URL(originHeader).origin;
-    if (reqOrigin === getExpectedOrigin()) return true;
-    return reqOrigin === new URL(getRedirectUri()).origin;
+    const allowedOrigins = new Set<string>([
+      getExpectedOrigin(),
+      new URL(getRedirectUri()).origin,
+    ]);
+
+    // Vercel supplies deployment-specific and branch-specific hostnames for
+    // Preview deployments. Accept only these exact HTTPS origins so Admin
+    // requests from a V4 Preview are not compared solely with production.
+    for (const host of [process.env['VERCEL_URL'], process.env['VERCEL_BRANCH_URL']]) {
+      const value = host?.trim();
+      if (!value) continue;
+      const normalizedHost = value.replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+      if (normalizedHost) allowedOrigins.add(new URL(`https://${normalizedHost}`).origin);
+    }
+
+    return allowedOrigins.has(reqOrigin);
   } catch {
     return false;
   }
