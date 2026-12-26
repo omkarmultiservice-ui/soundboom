@@ -702,7 +702,7 @@ export default function App() {
               </div>
               <SarvoInterpreter
                 title="Discover music in your language"
-                description="Speak or type naturally in your language. Sarvam captures your voice, Cloudflare translates your request, and Sarvam speaks the matching Spotify results."
+                description="Speak or type naturally in your language. Your voice is understood, your request is translated into a music search, and spoken results are provided."
                 selectedLanguage={selectedLanguage}
                 onLanguageChange={handleLanguageChange}
                 onExecuteAction={handleExecuteInterpreterAction}
