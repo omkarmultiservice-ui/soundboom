@@ -430,6 +430,26 @@ app.post('/api/admin/change-password', async (req, res) => {
   }
 });
 
+
+app.post('/api/admin/users', async (req, res) => {
+ if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+ if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
+ const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 20) : '';
+ const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : '';
+ const password = typeof req.body?.password === 'string' ? req.body.password : '';
+ if (!phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12 || password.length > 128) {
+  res.status(400).json({ error: 'Enter a phone number, valid email, and temporary password of 12–128 characters.' }); return;
+ }
+ try {
+  const user = await createUserAccount({ phone, email, password });
+  res.status(201).json({ ok: true, user: { id: user.id, phone: user.phone, email: user.email, account_status: user.account_status, must_change_password: user.must_change_password } });
+ } catch (err: any) {
+  if (String(err?.code || '') === 'ER_DUP_ENTRY') { res.status(409).json({ error: 'That phone number or email is already registered.' }); return; }
+  console.error('Admin create user failed:', String(err?.message || err).slice(0,160));
+  res.status(503).json({ error: 'Could not create user. Please try again.' });
+ }
+});
+
 app.get('/api/admin/users', async (req, res) => {
  if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
  try { res.setHeader('Cache-Control', 'no-store'); res.json({ users: await listUsers() }); }
