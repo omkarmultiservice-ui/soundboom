@@ -174,12 +174,12 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     const clean=raw.trim();
     if(!clean) { setError('No speech was detected. Please speak clearly or type your request.'); setProcessing(false); return; }
     setTranscript(clean); setLiveTranscript(clean); setLiveInterim(''); setResponseText(''); setLatency(null); setError(''); setProcessing(true);
-    setStatus('Cloudflare AI is translating your request and building the YouTube search query…');
+    setStatus('Cloudflare AI is translating your request and building the search query…');
     try {
       const response=await fetch(interpretEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript:clean,languageCode:code,languageName:selectedLanguage.label})});
       const interpreted=await response.json() as InterpreterActionPayload & {error?:string};
       if(!response.ok) throw new Error(interpreted.error||'Could not interpret your request.');
-      setStatus('Searching the YouTube catalog…');
+      setStatus('Searching the requested catalog…');
       const feedback=await onExecuteAction({...interpreted,transcript:clean,sttEngine:engine,wordCount:interpreted.wordCount??clean.split(/\\s+/).filter(Boolean).length});
       const matchingCount = feedback && typeof feedback === 'object' ? feedback.matchingCount : undefined;
       const countSpeech = typeof matchingCount === 'number'
@@ -188,7 +188,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
       const feedbackText = typeof feedback === 'string' ? feedback : '';
       const spoken = countSpeech
         ? [interpreted.responseText, countSpeech.spoken].filter(Boolean).join(' ')
-        : (interpreted.responseText || feedbackText || 'Your YouTube search is ready.');
+        : (feedbackText || interpreted.responseText || 'Your search is ready.');
       const spokenEnglish = countSpeech?.english || interpreted.englishTranslation || spoken;
       setResponseText(spoken); setStatus('Sarvam Bulbul V4 Flash is preparing your spoken response…');
       let voiceTime:number|undefined; let voiceEngine:InterpreterTurn['voiceEngine']='text';
@@ -288,7 +288,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
         </div>
         <button type="button" onClick={()=>void refreshDevices()} className="mt-3 inline-flex items-center gap-1.5 text-xs text-[#9b9a94] hover:text-[#f3f2ee]"><RefreshCw className="h-3 w-3"/>Refresh audio devices</button>
         <form onSubmit={submitTyped} className="mt-5 flex gap-2 border-t border-[rgba(243,242,238,0.08)] pt-5">
-          <input value={typedCommand} onChange={e=>setTypedCommand(e.target.value)} placeholder={selectedLanguage.samplePrompt||'Type a YouTube search request…'} className="min-w-0 flex-1 rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#15171c] px-3.5 py-2.5 text-sm text-[#f3f2ee] placeholder:text-[#6f6e69]"/>
+          <input value={typedCommand} onChange={e=>setTypedCommand(e.target.value)} placeholder={selectedLanguage.samplePrompt||'Type a search request…'} className="min-w-0 flex-1 rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#15171c] px-3.5 py-2.5 text-sm text-[#f3f2ee] placeholder:text-[#6f6e69]"/>
           <button type="submit" disabled={processing||!typedCommand.trim()} className="inline-flex items-center gap-2 rounded-lg bg-[#e2a45e] px-4 py-2.5 text-sm font-semibold text-[#0e0f12] disabled:opacity-50"><Send className="h-4 w-4"/>Send</button>
         </form>
       </div>
