@@ -58,7 +58,7 @@ function matchingCountSpeech(count: number, language: string): { spoken: string;
 }
 
 
-export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecuteAction, onAudioOutputChange, history, onAddTurn, onClearHistory, title = 'Play your favorite YouTube videos using Voice Search !!!', description = 'Speak naturally in your language and SoundBoom will find the right YouTube videos.' }: Props) {
+export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecuteAction, onAudioOutputChange, history, onAddTurn, onClearHistory, title = 'Play your favorite YouTube videos using Voice Search !!!', description = 'Speak naturally in your language and SoundBoom will find the right YouTube videos.', sttEndpoint = '/api/youtube/stt', interpretEndpoint = '/api/youtube/interpret' }: Props) {
   const [inputs,setInputs] = useState<AudioDevice[]>([]);
   const [outputs,setOutputs] = useState<AudioDevice[]>([]);
   const [inputId,setInputId] = useState('');
@@ -176,7 +176,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     setTranscript(clean); setLiveTranscript(clean); setLiveInterim(''); setResponseText(''); setLatency(null); setError(''); setProcessing(true);
     setStatus('Cloudflare AI is translating your request and building the YouTube search query…');
     try {
-      const response=await fetch('/api/youtube/interpret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript:clean,languageCode:code,languageName:selectedLanguage.label})});
+      const response=await fetch(interpretEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript:clean,languageCode:code,languageName:selectedLanguage.label})});
       const interpreted=await response.json() as InterpreterActionPayload & {error?:string};
       if(!response.ok) throw new Error(interpreted.error||'Could not interpret your request.');
       setStatus('Searching the YouTube catalog…');
@@ -226,7 +226,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
         setProcessing(true);setStatus('Sarvam Saaras V4 is transcribing your voice…');
         try {
           const audioBase64=await blobToBase64(blob);
-          const stt=await fetch('/api/youtube/stt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioBase64,mimeType:blob.type||'audio/webm',languageCode:selectedLanguage.code})});
+          const stt=await fetch(sttEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioBase64,mimeType:blob.type||'audio/webm',languageCode:selectedLanguage.code})});
           const data=await stt.json() as {text?:string;detectedLanguage?:string;error?:string};
           if(!stt.ok||!data.text?.trim()) throw new Error(data.error||'Sarvam could not transcribe the recording.');
           setLiveTranscript(data.text.trim()); setLiveInterim('');
