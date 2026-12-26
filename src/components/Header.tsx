@@ -11,6 +11,7 @@ interface HeaderProps {
 }
 
 const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
+  { id: 'home', label: 'Home' },
   { id: 'discover', label: 'Discover' },
   { id: 'devotional', label: 'Devotional & Old Marathi' },
   { id: 'concerts', label: 'Live Concerts' },
@@ -142,7 +143,7 @@ export function Header({
         {/* Zone 1: Single wordmark */}
         <button
           type="button"
-          onClick={() => onNavigate('discover')}
+          onClick={() => onNavigate('home')}
           className="flex items-center gap-2.5 font-display text-xl font-semibold tracking-tight text-[#f3f2ee] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2a45e] rounded-sm"
         >
           <img src="/soundboom-mic-logo.svg" alt="" aria-hidden="true" className="h-9 w-9 shrink-0 object-contain" />
