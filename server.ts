@@ -12,6 +12,10 @@ import {
   readAdminSession,
   recordAdminLogin,
   updateAdminPassword,
+  createUserAccount,
+  authenticateUser,
+  getUserById,
+  updateUserPassword,
 } from './server/adminAuth.ts';
 import dotenv from 'dotenv';
 import { App } from '@tinyhttp/app';
@@ -310,10 +314,10 @@ app.get('/api/admin/session', async (req, res) => {
       res.json({ authenticated: false, setupRequired });
       return;
     }
-    const user = await getAdminById(userId);
+    const user = (await getAdminById(userId)) || (await getUserById(userId));
     if (!user) { clearAdminCookie(res); res.json({ authenticated: false }); return; }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ authenticated: true, user: { id: user.id, phone: user.phone, email: user.email, mustChangePassword: Boolean(user.must_change_password) } });
+    res.json({ authenticated: true, role: user.role, user: { id: user.id, phone: user.phone, email: user.email, mustChangePassword: Boolean(user.must_change_password) } });
   } catch (err: any) {
     console.error('Admin session check failed:', String(err?.message || err).slice(0, 180));
     res.status(503).json({ authenticated: false, error: 'Admin authentication is not configured. Check the TiDB environment variables.' });
@@ -347,6 +351,40 @@ app.post('/api/admin/initial-setup', async (req, res) => {
   }
 });
 
+app.post('/api/user/signup', async (req, res) => {
+  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 20) : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12 || password.length > 128) { res.status(400).json({ error: 'Enter a phone number, valid email, and password of 12–128 characters.' }); return; }
+  try {
+    const user = await createUserAccount({ phone, email, password });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ ok: true, requiresLogin: true, user: { phone: user.phone, email: user.email } });
+  } catch (err: any) {
+    if (String(err?.code || '') === 'ER_DUP_ENTRY') { res.status(409).json({ error: 'That phone number or email is already registered. Please sign in instead.' }); return; }
+    console.error('User signup failed:', String(err?.message || err).slice(0, 180));
+    res.status(503).json({ error: 'Could not complete signup. Please try again.' });
+  }
+});
+app.post('/api/user/login', async (req, res) => {
+  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+  const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim().slice(0, 255) : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!identifier || !password || password.length > 1024) { res.status(400).json({ error: 'Enter your registered phone/email and password.' }); return; }
+  try {
+    const user = await authenticateUser(identifier, password);
+    if (!user) { res.status(401).json({ error: 'Invalid credentials or inactive user account.' }); return; }
+    await recordAdminLogin(user.id);
+    setCookie(res, adminCookieName(), createAdminSession(user.id), adminCookieOptions());
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, role: 'User', user: { id: user.id, phone: user.phone, email: user.email, mustChangePassword: Boolean(user.must_change_password) } });
+  } catch (err: any) {
+    console.error('User login failed:', String(err?.message || err).slice(0, 180));
+    res.status(503).json({ error: 'User login is temporarily unavailable. Please try again.' });
+  }
+});
+
 app.post('/api/admin/login', async (req, res) => {
   if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
   const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim().slice(0,255) : '';
@@ -372,11 +410,11 @@ app.post('/api/admin/change-password', async (req, res) => {
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
   if (newPassword.length < 12 || newPassword.length > 128) { res.status(400).json({ error: 'Choose a new password between 12 and 128 characters.' }); return; }
   try {
-    const user = await getAdminById(userId);
-    if (!user) { clearAdminCookie(res); res.status(401).json({ error: 'Admin account is unavailable.' }); return; }
-    const checked = await authenticateAdmin(user.email, currentPassword);
+    const user = (await getAdminById(userId)) || (await getUserById(userId));
+    if (!user) { clearAdminCookie(res); res.status(401).json({ error: 'Account is unavailable.' }); return; }
+    const checked = user.role === 'Admin' ? await authenticateAdmin(user.email, currentPassword) : await authenticateUser(user.email, currentPassword);
     if (!checked || checked.id !== userId) { res.status(401).json({ error: 'Current password is incorrect.' }); return; }
-    await updateAdminPassword(userId, newPassword);
+    if (user.role === 'Admin') await updateAdminPassword(userId, newPassword); else await updateUserPassword(userId, newPassword);
     res.json({ ok: true, mustChangePassword: false });
   } catch (err: any) {
     console.error('Admin password update failed:', String(err?.message || err).slice(0, 180));
