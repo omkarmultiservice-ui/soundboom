@@ -557,7 +557,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0e0f12] text-[#f3f2ee] flex flex-col">
-      <AdminAccess onSessionChange={(session) => setIsAdmin(session.authenticated)} />
+      <AdminAccess onSessionChange={(session) => setIsAdmin(session.authenticated && session.role === 'Admin')} />
       <Header
         activeView={activeView}
         onNavigate={setActiveView}
