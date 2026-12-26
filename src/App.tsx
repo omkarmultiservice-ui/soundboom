@@ -35,7 +35,15 @@ const FAVORITES_STORAGE_KEY = 'soundbox_favorites_v1';
 const LANGUAGE_STORAGE_KEY = 'soundbox_language_v1';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('home');
+  const [activeView, setActiveViewRaw] = useState<AppView>('home');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const setActiveView = useCallback((view: AppView) => {
+    if (!isAdmin && !['home', 'concerts', 'devotional'].includes(view)) return;
+    setActiveViewRaw(view);
+  }, [isAdmin]);
+  useEffect(() => {
+    if (!isAdmin && !['home', 'concerts', 'devotional'].includes(activeView)) setActiveViewRaw('home');
+  }, [activeView, isAdmin]);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
 
@@ -549,13 +557,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0e0f12] text-[#f3f2ee] flex flex-col">
-      <AdminAccess />
+      <AdminAccess onSessionChange={(session) => setIsAdmin(session.authenticated)} />
       <Header
         activeView={activeView}
         onNavigate={setActiveView}
         authStatus={authStatus}
         onAuthChanged={handleAuthChanged}
         onShowSetupError={setSetupError}
+        isAdmin={isAdmin}
       />
 
       {/* Mobile compact navigation */}
@@ -573,7 +582,7 @@ export default function App() {
           { id: 'genres', label: 'Genres' },
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
-        ] as Array<{ id: AppView; label: string }>).map((item) => (
+        ] as Array<{ id: AppView; label: string }>).filter((item) => isAdmin || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => (
           <button
             key={item.id}
             type="button"
