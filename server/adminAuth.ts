@@ -30,9 +30,17 @@ function getPool(): mysql.Pool {
   const caSetting = process.env['DB_SSL_CA']?.trim();
   let ssl: import('node:tls').ConnectionOptions = { rejectUnauthorized: true };
   if (caSetting) {
-    const ca = caSetting.includes('-----BEGIN CERTIFICATE-----')
-      ? caSetting
-      : fs.readFileSync(caSetting, 'utf8');
+    // Vercel users may provide the PEM file path, the complete PEM certificate,
+    // or only the base64 certificate body copied from between its boundary lines.
+    let ca: string;
+    if (caSetting.includes('-----BEGIN CERTIFICATE-----')) {
+      ca = caSetting;
+    } else if (fs.existsSync(caSetting)) {
+      ca = fs.readFileSync(caSetting, 'utf8');
+    } else {
+      const body = caSetting.replace(/\\s+/g, '');
+      ca = `-----BEGIN CERTIFICATE-----\\n${body}\\n-----END CERTIFICATE-----\\n`;
+    }
     ssl = { ca, rejectUnauthorized: true };
   }
 
