@@ -3,6 +3,20 @@ import { Headphones, Loader2, Mic, RefreshCw, Send, Square, Volume2 } from 'luci
 import { AUTO_LANGUAGE, SUPPORTED_LANGUAGES, type InterpreterTurn, type LocalLanguage } from '../types/music';
 
 interface AudioDevice { deviceId: string; label: string; }
+type BrowserSpeechRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: any) => void) | null;
+  onerror: ((event: any) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: new () => BrowserSpeechRecognition;
+  webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+};
 export interface InterpreterActionPayload {
   action: string; query: string; categoryId: string; responseText: string; englishTranslation: string;
   transcript?: string; filterKeywords?: string; detectedLanguage?: string; wordCount?: number; engine?: string; sttEngine?: string;
@@ -33,6 +47,9 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   const [processing,setProcessing] = useState(false);
   const [typedCommand,setTypedCommand] = useState('');
   const [transcript,setTranscript] = useState('');
+  const [liveTranscript,setLiveTranscript] = useState('');
+  const [liveInterim,setLiveInterim] = useState('');
+  const [livePreviewAvailable,setLivePreviewAvailable] = useState(true);
   const [responseText,setResponseText] = useState('');
   const [error,setError] = useState('');
   const [status,setStatus] = useState('Sarvam voice is ready');
@@ -42,6 +59,8 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   const streamRef = useRef<MediaStream|null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const audioRef = useRef<HTMLAudioElement|null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition|null>(null);
+  const recordingActiveRef = useRef(false);
 
   const refreshDevices = async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -55,6 +74,61 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     void refreshDevices();
     return () => { streamRef.current?.getTracks().forEach(t=>t.stop()); audioRef.current?.pause(); };
   }, []);
+  const stopLivePreview = () => {
+    recordingActiveRef.current = false;
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (recognition) {
+      recognition.onend = null;
+      try { recognition.stop(); } catch { /* already stopped */ }
+    }
+    setLiveInterim('');
+  };
+
+  const startLivePreview = () => {
+    const SpeechRecognitionCtor = (window as SpeechRecognitionWindow).SpeechRecognition
+      || (window as SpeechRecognitionWindow).webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) {
+      setLivePreviewAvailable(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = selectedLanguage.code === 'auto' ? 'en-IN' : selectedLanguage.code;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.onresult = (event: any) => {
+        let finalText = '';
+        let interimText = '';
+        for (let i = 0; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const text = result?.[0]?.transcript || '';
+          if (result?.isFinal) finalText += text + ' ';
+          else interimText += text;
+        }
+        setLiveTranscript(finalText.trim());
+        setLiveInterim(interimText.trim());
+      };
+      recognition.onerror = (event: any) => {
+        if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+          setLivePreviewAvailable(false);
+          recordingActiveRef.current = false;
+        }
+      };
+      recognition.onend = () => {
+        if (recordingActiveRef.current && recognitionRef.current === recognition) {
+          try { recognition.start(); } catch { /* browser may already be restarting */ }
+        }
+      };
+      recognitionRef.current = recognition;
+      recognition.start();
+      setLivePreviewAvailable(true);
+    } catch {
+      setLivePreviewAvailable(false);
+    }
+  };
+
   const stopStream = () => { streamRef.current?.getTracks().forEach(t=>t.stop()); streamRef.current=null; };
 
   const speak = async (spoken:string, lang:string, english:string) => {
@@ -79,7 +153,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   const processTranscript = async (raw:string, code=selectedLanguage.code, engine='sarvam_saaras_v4') => {
     const clean=raw.trim();
     if(!clean) { setError('No speech was detected. Please speak clearly or type your request.'); setProcessing(false); return; }
-    setTranscript(clean); setResponseText(''); setLatency(null); setError(''); setProcessing(true);
+    setTranscript(clean); setLiveTranscript(clean); setLiveInterim(''); setResponseText(''); setLatency(null); setError(''); setProcessing(true);
     setStatus('Cloudflare AI is translating your request and building the YouTube search query…');
     try {
       const response=await fetch('/api/youtube/interpret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript:clean,languageCode:code,languageName:selectedLanguage.label})});
@@ -108,7 +182,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   };
 
   const startRecording = async () => {
-    setError(''); setTranscript(''); setResponseText(''); setStatus('Listening with Sarvam voice capture…'); chunksRef.current=[];
+    setError(''); setTranscript(''); setLiveTranscript(''); setLiveInterim(''); setResponseText(''); setStatus('Listening with Sarvam voice capture…'); chunksRef.current=[];
     try {
       const stream=await navigator.mediaDevices.getUserMedia({audio:inputId?{deviceId:{exact:inputId}}:true});
       streamRef.current=stream; await refreshDevices();
@@ -118,7 +192,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
       recorderRef.current=recorder;
       recorder.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
       recorder.onstop=async()=>{
-        setListening(false); stopStream();
+        stopLivePreview(); setListening(false); stopStream();
         const blob=new Blob(chunksRef.current,{type:recorder.mimeType||'audio/webm'});
         if(blob.size<150){setError('The recording was too short. Please try again.');return;}
         setProcessing(true);setStatus('Sarvam Saaras V4 is transcribing your voice…');
@@ -127,13 +201,14 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
           const stt=await fetch('/api/youtube/stt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioBase64,mimeType:blob.type||'audio/webm',languageCode:selectedLanguage.code})});
           const data=await stt.json() as {text?:string;detectedLanguage?:string;error?:string};
           if(!stt.ok||!data.text?.trim()) throw new Error(data.error||'Sarvam could not transcribe the recording.');
+          setLiveTranscript(data.text.trim()); setLiveInterim('');
           await processTranscript(data.text,data.detectedLanguage||selectedLanguage.code);
         } catch(e:any){setError(e?.message||'Sarvam speech recognition failed.');setStatus('Speech recognition failed');setProcessing(false);}
       };
-      recorder.start(200);setListening(true);
-    } catch(e:any){stopStream();setListening(false);setError(e?.name==='NotAllowedError'?'Microphone permission was denied. Please allow microphone access.':e?.message||'Unable to access the selected microphone.');setStatus('Microphone unavailable');}
+      recorder.start(200);setListening(true);recordingActiveRef.current=true;startLivePreview();
+    } catch(e:any){stopLivePreview();stopStream();setListening(false);setError(e?.name==='NotAllowedError'?'Microphone permission was denied. Please allow microphone access.':e?.message||'Unable to access the selected microphone.');setStatus('Microphone unavailable');}
   };
-  const stopRecording=()=>{const r=recorderRef.current;if(r&&r.state!=='inactive')r.stop();};
+  const stopRecording=()=>{stopLivePreview();const r=recorderRef.current;if(r&&r.state!=='inactive')r.stop();};
   const submitTyped=async(e:React.FormEvent)=>{e.preventDefault();if(!typedCommand.trim()||processing)return;const command=typedCommand;setTypedCommand('');await processTranscript(command,selectedLanguage.code,'typed');};
 
   return <section className="space-y-6 rounded-2xl border border-[rgba(243,242,238,0.1)] bg-[#15171c] p-5 sm:p-7">
@@ -160,6 +235,20 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
           </button>
           <p className="mt-4 text-base font-medium text-[#f3f2ee]">{processing?'Processing your request…':listening?'Listening — tap to finish':'Tap the microphone and speak'}</p>
           <p className="mt-1 text-xs text-[#9b9a94]">{status}</p>
+        </div>
+        <div className="mb-5 rounded-xl border border-[rgba(243,242,238,0.08)] bg-[#15171c] p-4 text-left">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#c5c2ba]">Live speech-to-text</h2>
+            <span className={`text-[10px] ${listening ? 'text-[#e2a45e]' : 'text-[#77766f]'}`}>{listening ? 'Listening' : transcript ? 'Final transcript' : 'Waiting for speech'}</span>
+          </div>
+          {livePreviewAvailable ? (
+            <p aria-live="polite" className="min-h-12 whitespace-pre-wrap text-sm leading-relaxed text-[#f3f2ee]">
+              {liveTranscript || liveInterim ? <>{liveTranscript}{liveTranscript && liveInterim ? ' ' : ''}<span className="text-[#e2a45e]">{liveInterim}</span></> : <span className="text-[#77766f]">{listening ? 'Speak now. Your recognised words will appear here…' : 'Your spoken words will appear here while recording.'}</span>}
+            </p>
+          ) : (
+            <p className="min-h-12 text-xs leading-relaxed text-[#9b9a94]">Live preview is not supported by this browser. Saaras V4 will still provide the final transcript after you stop recording.</p>
+          )}
+          <p className="mt-2 text-[10px] text-[#77766f]">Live text is a browser preview; the final transcript is verified by Sarvam Saaras V4 after recording.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1.5 text-xs text-[#9b9a94]"><span className="flex items-center gap-1.5"><Mic className="h-3.5 w-3.5"/>Microphone</span>
