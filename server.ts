@@ -451,7 +451,13 @@ app.post('/api/admin/users', async (req, res) => {
  }
 });
 
-app.get('/api/admin/stats', async (req, res) => {\n if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }\n try { res.setHeader('Cache-Control', 'no-store'); res.json(await getUserStats()); }\n catch (err: any) { console.error('Admin statistics failed:', String(err?.message || err).slice(0,160)); res.status(503).json({ error: 'Could not load Admin statistics.' }); }\n});\n\napp.get('/api/admin/users', async (req, res) => {
+app.get('/api/admin/stats', async (req, res) => {
+ if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
+ try { res.setHeader('Cache-Control', 'no-store'); res.json(await getUserStats()); }
+ catch (err: any) { console.error('Admin statistics failed:', String(err?.message || err).slice(0,160)); res.status(503).json({ error: 'Could not load Admin statistics.' }); }
+});
+
+app.get('/api/admin/users', async (req, res) => {
  if (!await requireActiveAdmin(req)) { res.status(403).json({ error: 'Admin access required.' }); return; }
  try { res.setHeader('Cache-Control', 'no-store'); res.json({ users: await listUsers() }); }
  catch (err: any) { console.error('Admin user list failed:', String(err?.message || err).slice(0,160)); res.status(503).json({ error: 'Could not load users.' }); }
