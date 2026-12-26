@@ -68,8 +68,8 @@ export function AdminAccess({ onSessionChange }: AdminAccessProps) {
   };
 
   return <>
-    <button type="button" onClick={() => { setError(''); setOpen(true); }} className="fixed bottom-5 right-5 z-40 rounded-full border border-[#e2a45e]/50 bg-[#15171c] px-4 py-2.5 text-xs font-semibold text-[#e2a45e] shadow-xl hover:bg-[#1c1f26]">
-      {session.authenticated ? 'Admin account' : 'Admin Login'}
+    <button type="button" onClick={() => { setError(''); setOpen(true); }} className="fixed top-4 right-5 z-50 rounded-lg border border-[#e2a45e]/50 bg-[#15171c] px-4 py-2.5 text-xs font-semibold text-[#e2a45e] shadow-xl hover:bg-[#1c1f26]">
+      {session.authenticated ? 'Admin Logged in' : 'Admin Login'}
     </button>
     {open && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title">
       <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#15171c] p-6 shadow-2xl">
