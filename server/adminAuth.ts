@@ -1,0 +1,148 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import argon2 from 'argon2';
+import mysql from 'mysql2/promise';
+
+export interface AdminUser {
+  id: string;
+  phone: string;
+  email: string;
+  role: 'Admin' | 'User';
+  account_status: 'Active' | 'Inactive' | 'Suspended';
+  must_change_password: number;
+}
+
+let pool: mysql.Pool | null = null;
+
+function getPool(): mysql.Pool {
+  if (pool) return pool;
+  const host = process.env['DB_HOST']?.trim();
+  const user = process.env['DB_USER']?.trim();
+  const password = process.env['DB_PASSWORD'];
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!host || !user || !password) {
+    throw new Error('Configure DB_HOST, DB_USER and DB_PASSWORD in Vercel environment variables.');
+  }
+  if (!/^[A-Za-z0-9_]+$/.test(database)) {
+    throw new Error('DB_NAME contains unsupported characters.');
+  }
+
+  const caSetting = process.env['DB_SSL_CA']?.trim();
+  let ssl: import('node:tls').ConnectionOptions = { rejectUnauthorized: true };
+  if (caSetting) {
+    const ca = caSetting.includes('-----BEGIN CERTIFICATE-----')
+      ? caSetting
+      : fs.readFileSync(caSetting, 'utf8');
+    ssl = { ca, rejectUnauthorized: true };
+  }
+
+  pool = mysql.createPool({
+    host,
+    port: Number(process.env['DB_PORT'] || 4000),
+    user,
+    password,
+    database,
+    ssl,
+    waitForConnections: true,
+    connectionLimit: 4,
+    queueLimit: 0,
+    enableKeepAlive: true,
+  });
+  return pool;
+}
+
+const COOKIE_NAME = 'soundbox_admin_session';
+const SESSION_SECONDS = 8 * 60 * 60;
+
+function sessionSecret(): Buffer {
+  const value = process.env['SESSION_SECRET']?.trim();
+  if (!value || value.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters.');
+  return Buffer.from(value, 'utf8');
+}
+
+function signature(payload: string): string {
+  return crypto.createHmac('sha256', sessionSecret()).update(payload).digest('base64url');
+}
+
+export function createAdminSession(userId: string): string {
+  const payload = Buffer.from(JSON.stringify({
+    sub: userId,
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS,
+  })).toString('base64url');
+  return payload + '.' + signature(payload);
+}
+
+export function readAdminSession(token: string | undefined): string | null {
+  if (!token) return null;
+  try {
+    const [payload, supplied] = token.split('.');
+    if (!payload || !supplied) return null;
+    const expected = Buffer.from(signature(payload));
+    const actual = Buffer.from(supplied);
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) return null;
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { sub?: string; exp?: number };
+    if (!data.sub || !data.exp || data.exp <= Math.floor(Date.now() / 1000)) return null;
+    return data.sub;
+  } catch {
+    return null;
+  }
+}
+
+export function adminCookieName(): string {
+  return COOKIE_NAME;
+}
+
+export function adminSessionMaxAge(): number {
+  return SESSION_SECONDS;
+}
+
+export async function authenticateAdmin(identifier: string, password: string): Promise<AdminUser | null> {
+  const db = getPool();
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const [rows] = await db.execute(
+    `SELECT id, phone, email, password_hash, role, account_status, must_change_password
+     FROM \`${database}\`.\`users\`
+     WHERE phone = ? OR email = ? LIMIT 1`,
+    [identifier, identifier],
+  );
+  const user = (rows as Array<AdminUser & { password_hash: string }>)[0];
+  if (!user || user.role !== 'Admin' || user.account_status !== 'Active') return null;
+  const valid = await argon2.verify(user.password_hash, password);
+  if (!valid) return null;
+  const { password_hash: _passwordHash, ...safeUser } = user as AdminUser & { password_hash: string };
+  return safeUser;
+}
+
+export async function getAdminById(userId: string): Promise<AdminUser | null> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const [rows] = await getPool().execute(
+    `SELECT id, phone, email, role, account_status, must_change_password
+     FROM \`${database}\`.\`users\` WHERE id = ? LIMIT 1`,
+    [userId],
+  );
+  const user = (rows as AdminUser[])[0];
+  return user && user.role === 'Admin' && user.account_status === 'Active' ? user : null;
+}
+
+export async function updateAdminPassword(userId: string, password: string): Promise<void> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+  await getPool().execute(
+    `UPDATE \`${database}\`.\`users\`
+     SET password_hash = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP(3)
+     WHERE id = ? AND role = 'Admin' AND account_status = 'Active'`,
+    [passwordHash, userId],
+  );
+}
+
+export async function recordAdminLogin(userId: string): Promise<void> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  await getPool().execute(
+    `UPDATE \`${database}\`.\`users\` SET last_login_at = CURRENT_TIMESTAMP(3) WHERE id = ?`,
+    [userId],
+  );
+}

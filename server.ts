@@ -1,4 +1,14 @@
 import path from 'node:path';
+import {
+  authenticateAdmin,
+  adminCookieName,
+  adminSessionMaxAge,
+  createAdminSession,
+  getAdminById,
+  readAdminSession,
+  recordAdminLogin,
+  updateAdminPassword,
+} from './server/adminAuth.ts';
 import dotenv from 'dotenv';
 import { App } from '@tinyhttp/app';
 import { json } from 'milliparsec';
@@ -257,6 +267,78 @@ app.post('/api/auth/logout', (req, res) => {
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
   deleteSessionEntry(sid);
   clearCookie(res, SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+  res.json({ ok: true });
+});
+
+
+ // ---------- SoundBox Admin Authentication ----------
+function adminCookieOptions() {
+  return { httpOnly: true, secure: process.env['NODE_ENV'] === 'production', sameSite: 'lax' as const, path: '/', maxAge: adminSessionMaxAge() * 1000 };
+}
+function clearAdminCookie(res: any) {
+  setCookie(res, adminCookieName(), '', { ...adminCookieOptions(), maxAge: 0 });
+}
+function requestHasValidOrigin(req: any): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    const actual = new URL(origin).origin;
+    const expected = new URL(getRedirectUri()).origin;
+    return actual === expected || isAllowedRequestOrigin(origin);
+  } catch { return false; }
+}
+app.get('/api/admin/session', async (req, res) => {
+  try {
+    const userId = readAdminSession(req.cookies?.[adminCookieName()]);
+    if (!userId) { res.json({ authenticated: false }); return; }
+    const user = await getAdminById(userId);
+    if (!user) { clearAdminCookie(res); res.json({ authenticated: false }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ authenticated: true, user: { id: user.id, phone: user.phone, email: user.email, mustChangePassword: Boolean(user.must_change_password) } });
+  } catch (err: any) {
+    console.error('Admin session check failed:', String(err?.message || err).slice(0, 180));
+    res.status(503).json({ authenticated: false, error: 'Admin authentication is not configured. Check the TiDB environment variables.' });
+  }
+});
+app.post('/api/admin/login', async (req, res) => {
+  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+  const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim().slice(0,255) : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!identifier || !password || password.length > 1024) { res.status(400).json({ error: 'Enter your registered phone/email and password.' }); return; }
+  try {
+    const user = await authenticateAdmin(identifier, password);
+    if (!user) { res.status(401).json({ error: 'Invalid credentials or this account is not an active Admin account.' }); return; }
+    await recordAdminLogin(user.id);
+    setCookie(res, adminCookieName(), createAdminSession(user.id), adminCookieOptions());
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, user: { id: user.id, phone: user.phone, email: user.email, mustChangePassword: Boolean(user.must_change_password) } });
+  } catch (err: any) {
+    console.error('Admin login failed:', String(err?.message || err).slice(0, 180));
+    res.status(503).json({ error: 'Admin login is temporarily unavailable. Verify TiDB connection settings.' });
+  }
+});
+app.post('/api/admin/change-password', async (req, res) => {
+  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+  const userId = readAdminSession(req.cookies?.[adminCookieName()]);
+  if (!userId) { res.status(401).json({ error: 'Please sign in again.' }); return; }
+  const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (newPassword.length < 12 || newPassword.length > 128) { res.status(400).json({ error: 'Choose a new password between 12 and 128 characters.' }); return; }
+  try {
+    const user = await getAdminById(userId);
+    if (!user) { clearAdminCookie(res); res.status(401).json({ error: 'Admin account is unavailable.' }); return; }
+    const checked = await authenticateAdmin(user.email, currentPassword);
+    if (!checked || checked.id !== userId) { res.status(401).json({ error: 'Current password is incorrect.' }); return; }
+    await updateAdminPassword(userId, newPassword);
+    res.json({ ok: true, mustChangePassword: false });
+  } catch (err: any) {
+    console.error('Admin password update failed:', String(err?.message || err).slice(0, 180));
+    res.status(503).json({ error: 'Could not update the password. Please try again.' });
+  }
+});
+app.post('/api/admin/logout', (req, res) => {
+  if (!requestHasValidOrigin(req)) { res.status(403).json({ error: 'Forbidden origin.' }); return; }
+  clearAdminCookie(res);
   res.json({ ok: true });
 });
 

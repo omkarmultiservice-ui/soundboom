@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { ArtworkImage } from './components/ArtworkImage';
 import { Header } from './components/Header';
+import { AdminAccess } from './components/AdminAccess';
 import { HomePage } from './components/HomePage';
 import { SarvoInterpreter } from './components/SarvoInterpreter';
 import { LiveConcerts } from './components/LiveConcerts';
@@ -548,6 +549,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0e0f12] text-[#f3f2ee] flex flex-col">
+      <AdminAccess />
       <Header
         activeView={activeView}
         onNavigate={setActiveView}
