@@ -73,7 +73,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   const [livePreviewAvailable,setLivePreviewAvailable] = useState(true);
   const [responseText,setResponseText] = useState('');
   const [error,setError] = useState('');
-  const [status,setStatus] = useState('Sarvam voice is ready');
+  const [status,setStatus] = useState('Voice service is ready');
   const [latency,setLatency] = useState<number|null>(null);
   const [audioUrl,setAudioUrl] = useState('');
   const recorderRef = useRef<MediaRecorder|null>(null);
@@ -158,7 +158,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     if (!TTS_CODES.has(code)) { code = LANGUAGE_CODES[lang.toLowerCase()] || 'en-IN'; text = english || spoken; }
     const started = performance.now();
     const resp = await fetch('/api/sarvam/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,languageCode:code})});
-    if (!resp.ok) { const body=await resp.json().catch(()=>({})) as {error?:string}; throw new Error(body.error||'Sarvam could not prepare the spoken response.'); }
+    if (!resp.ok) { const body=await resp.json().catch(()=>({})) as {error?:string}; throw new Error(body.error||'Could not prepare the spoken response.'); }
     const blob = await resp.blob();
     const ready = Math.round(performance.now()-started);
     setLatency(ready);
@@ -166,7 +166,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     const audio=new Audio(url); audioRef.current?.pause(); audioRef.current=audio;
     const routed = audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};
     if(outputId && routed.setSinkId) { try { await routed.setSinkId(outputId); } catch { /* unsupported route */ } }
-    audio.onended=()=>setStatus('Sarvam voice response played');
+    audio.onended=()=>setStatus('Voice response played');
     try { await audio.play(); } catch { setStatus('Voice response ready — use the audio player below.'); }
     return ready;
   };
@@ -175,7 +175,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     const clean=raw.trim();
     if(!clean) { setError('No speech was detected. Please speak clearly or type your request.'); setProcessing(false); return; }
     setTranscript(clean); setLiveTranscript(clean); setLiveInterim(''); setResponseText(''); setLatency(null); setError(''); setProcessing(true);
-    setStatus('Cloudflare AI is translating your request and building the search query…');
+    setStatus('Understanding your request and preparing the search query…');
     try {
       const response=await fetch(interpretEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript:clean,languageCode:code,languageName:selectedLanguage.label})});
       const interpreted=await response.json() as InterpreterActionPayload & {error?:string};
@@ -191,14 +191,14 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
         ? [interpreted.responseText, countSpeech.spoken].filter(Boolean).join(' ')
         : (feedbackText || interpreted.responseText || 'Your search is ready.');
       const spokenEnglish = countSpeech?.english || interpreted.englishTranslation || spoken;
-      setResponseText(spoken); setStatus('Sarvam Bulbul V4 Flash is preparing your spoken response…');
+      setResponseText(spoken); setStatus('Preparing your spoken response…');
       let voiceTime:number|undefined; let voiceEngine:InterpreterTurn['voiceEngine']='text';
       try {
         const detected=(interpreted.detectedLanguage||selectedLanguage.label).toLowerCase();
         const ttsCode=TTS_CODES.has(code)?code:(LANGUAGE_CODES[detected]||code);
         voiceTime=await speak(spoken,ttsCode,spokenEnglish);
-        voiceEngine='sarvam'; setStatus('Sarvam voice response ready');
-      } catch(e:any) { setError(e?.message||'Sarvam voice response failed. Written response is available.'); setStatus('Written response ready; voice generation failed.'); }
+        voiceEngine='sarvam'; setStatus('Voice response ready');
+      } catch(e:any) { setError(e?.message||'Voice response failed. Written response is available.'); setStatus('Written response ready; voice generation failed.'); }
       onAddTurn({
         id:String(Date.now()),timestamp:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),
         languageName:selectedLanguage.nativeLabel,transcript:clean,action:interpreted.action||'youtube_search',
@@ -211,7 +211,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   };
 
   const startRecording = async () => {
-    setError(''); setTranscript(''); setLiveTranscript(''); setLiveInterim(''); setResponseText(''); setStatus('Listening with Sarvam voice capture…'); chunksRef.current=[];
+    setError(''); setTranscript(''); setLiveTranscript(''); setLiveInterim(''); setResponseText(''); setStatus('Listening…'); chunksRef.current=[];
     try {
       const stream=await navigator.mediaDevices.getUserMedia({audio:inputId?{deviceId:{exact:inputId}}:true});
       streamRef.current=stream; await refreshDevices();
@@ -224,15 +224,15 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
         stopLivePreview(); setListening(false); stopStream();
         const blob=new Blob(chunksRef.current,{type:recorder.mimeType||'audio/webm'});
         if(blob.size<150){setError('The recording was too short. Please try again.');return;}
-        setProcessing(true);setStatus('Sarvam Saaras V4 is transcribing your voice…');
+        setProcessing(true);setStatus('Transcribing your voice…');
         try {
           const audioBase64=await blobToBase64(blob);
           const stt=await fetch(sttEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioBase64,mimeType:blob.type||'audio/webm',languageCode:selectedLanguage.code})});
           const data=await stt.json() as {text?:string;detectedLanguage?:string;error?:string};
-          if(!stt.ok||!data.text?.trim()) throw new Error(data.error||'Sarvam could not transcribe the recording.');
+          if(!stt.ok||!data.text?.trim()) throw new Error(data.error||'Could not transcribe the recording.');
           setLiveTranscript(data.text.trim()); setLiveInterim('');
           await processTranscript(data.text,data.detectedLanguage||selectedLanguage.code);
-        } catch(e:any){setError(e?.message||'Sarvam speech recognition failed.');setStatus('Speech recognition failed');setProcessing(false);}
+        } catch(e:any){setError(e?.message||'Speech recognition failed.');setStatus('Speech recognition failed');setProcessing(false);}
       };
       recorder.start(200);setListening(true);recordingActiveRef.current=true;startLivePreview();
     } catch(e:any){stopLivePreview();stopStream();setListening(false);setError(e?.name==='NotAllowedError'?'Microphone permission was denied. Please allow microphone access.':e?.message||'Unable to access the selected microphone.');setStatus('Microphone unavailable');}
@@ -245,9 +245,9 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
       <h1 className="font-display text-3xl font-bold tracking-tight text-[#f3f2ee] sm:text-4xl">{title}</h1>
       <p className="max-w-3xl text-sm leading-relaxed text-[#9b9a94]">{description}</p>
       <div className="flex flex-wrap gap-2 pt-1 text-xs">
-        <span className="rounded-full border border-[#e2a45e]/30 bg-[#e2a45e]/10 px-3 py-1 text-[#e2a45e]">Sarvam Saaras V4 · Voice capture & STT</span>
-        <span className="rounded-full border border-[rgba(243,242,238,0.12)] px-3 py-1 text-[#c5c2ba]">Cloudflare AI · Translation & query building</span>
-        <span className="rounded-full border border-[rgba(243,242,238,0.12)] px-3 py-1 text-[#c5c2ba]">Sarvam Bulbul V4 Flash · Voice response</span>
+        <span className="rounded-full border border-[#e2a45e]/30 bg-[#e2a45e]/10 px-3 py-1 text-[#e2a45e]">Voice capture & speech recognition</span>
+        <span className="rounded-full border border-[rgba(243,242,238,0.12)] px-3 py-1 text-[#c5c2ba]">AI translation & search preparation</span>
+        <span className="rounded-full border border-[rgba(243,242,238,0.12)] px-3 py-1 text-[#c5c2ba]">Spoken voice response</span>
       </div>
     </div>
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.8fr)]">
@@ -277,7 +277,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
           ) : (
             <p className="min-h-12 text-xs leading-relaxed text-[#9b9a94]">Live preview is not supported by this browser. Saaras V4 will still provide the final transcript after you stop recording.</p>
           )}
-          <p className="mt-2 text-[10px] text-[#77766f]">Live text is a browser preview; the final transcript is verified by Sarvam Saaras V4 after recording.</p>
+          <p className="mt-2 text-[10px] text-[#77766f]">Live text is a preview; the final transcript is verified after recording.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1.5 text-xs text-[#9b9a94]"><span className="flex items-center gap-1.5"><Mic className="h-3.5 w-3.5"/>Microphone</span>
@@ -298,7 +298,7 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
           <h2 className="flex items-center gap-2 text-sm font-semibold text-[#f3f2ee]"><Volume2 className="h-4 w-4 text-[#e2a45e]"/>Interpreter response</h2>
           {transcript&&<><p className="mt-4 text-xs text-[#9b9a94]">Captured speech</p><p className="mt-1 text-sm text-[#c5c2ba]">“{transcript}”</p></>}
           {responseText?<p className="mt-4 text-sm leading-relaxed text-[#f3f2ee]">{responseText}</p>:<p className="mt-4 text-sm text-[#77766f]">Your interpreted request and spoken confirmation will appear here.</p>}
-          {latency!==null&&<p className="mt-3 text-xs text-[#e2a45e]">Sarvam voice response ready in <strong className="font-mono">{(latency/1000).toFixed(2)}s</strong></p>}
+          {latency!==null&&<p className="mt-3 text-xs text-[#e2a45e]">Voice response ready in <strong className="font-mono">{(latency/1000).toFixed(2)}s</strong></p>}
           {audioUrl&&<audio className="mt-3 w-full" controls src={audioUrl}/>}
         </div>
         {error&&<div role="alert" className="rounded-lg border border-red-400/30 bg-red-950/30 px-4 py-3 text-xs text-red-200">{error}</div>}
@@ -306,8 +306,8 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     </div>
     <div className="space-y-3">
       <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-[#f3f2ee]">Recent voice instructions</h2>{history.length>0&&<button type="button" onClick={onClearHistory} className="text-xs text-[#9b9a94] hover:text-[#f3f2ee]">Clear history</button>}</div>
-      {history.length===0?<p className="rounded-lg border border-[rgba(243,242,238,0.08)] px-4 py-5 text-center text-xs text-[#77766f]">Your voice instructions and Sarvam responses will be listed here.</p>:<div className="divide-y divide-[rgba(243,242,238,0.08)]">{history.map(t=><div key={t.id} className="space-y-1.5 py-3">
-        <p className="text-[11px] text-[#8d8b84]">{t.timestamp} · {t.languageName} · {t.voiceEngine==='sarvam'?'Sarvam voice':'Text response'}{t.voiceLatencyMs!==undefined?` · ${(t.voiceLatencyMs/1000).toFixed(2)}s`:''}</p>
+      {history.length===0?<p className="rounded-lg border border-[rgba(243,242,238,0.08)] px-4 py-5 text-center text-xs text-[#77766f]">Your voice instructions and spoken responses will be listed here.</p>:<div className="divide-y divide-[rgba(243,242,238,0.08)]">{history.map(t=><div key={t.id} className="space-y-1.5 py-3">
+        <p className="text-[11px] text-[#8d8b84]">{t.timestamp} · {t.languageName} · {t.voiceEngine==='sarvam'?'Enhanced voice':'Text response'}{t.voiceLatencyMs!==undefined?` · ${(t.voiceLatencyMs/1000).toFixed(2)}s`:''}</p>
         <p className="text-xs text-[#c5c2ba]">“{t.transcript}”</p><p className="text-sm text-[#f3f2ee]">{t.responseText}</p>{t.query&&<p className="text-xs text-[#e2a45e]">YouTube query: {t.query}</p>}
       </div>)}</div>}
     </div>
