@@ -476,9 +476,13 @@ export default function App() {
                 ? 'या विनंतीशी जुळणारी गाणी सापडली नाहीत. कृपया दुसऱ्या शब्दांत प्रयत्न करा.'
                 : 'I could not find matching songs. Please try describing the music differently.';
             }
-            return selectedLanguage.code === 'mr-IN'
-              ? `तुमच्या विनंतीशी जुळणारी ${results.length} गाणी खाली दाखवली आहेत.`
-              : `I found ${results.length} matching songs. They are shown below.`;
+            if (selectedLanguage.code === 'mr-IN') {
+              return `तुमच्या विनंतीशी जुळणारी ${results.length} गाणी खाली दाखवली आहेत.`;
+            }
+            if (selectedLanguage.code === 'hi-IN') {
+              return `आपकी खोज से ${results.length} मिलते-जुलते गाने नीचे दिखाए गए हैं।`;
+            }
+            return `I found ${results.length} matching Spotify tracks. They are shown below.`;
           }
           break;
         }
@@ -702,6 +706,7 @@ export default function App() {
                 selectedLanguage={selectedLanguage}
                 onLanguageChange={handleLanguageChange}
                 onExecuteAction={handleExecuteInterpreterAction}
+                interpretEndpoint="/api/spotify/interpret"
                 onAudioOutputChange={handleAudioOutputChange}
                 history={interpreterHistory}
                 onAddTurn={(turn) => setInterpreterHistory((prev) => [turn, ...prev].slice(0, 20))}
