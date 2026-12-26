@@ -263,6 +263,17 @@ export async function createUserAccount(input: { phone: string; email: string; p
  await getPool().execute("INSERT INTO \`" + database + "\`.\`users\` (id, phone, email, password_hash, role, account_status, must_change_password, updated_at) VALUES (?, ?, ?, ?, 'User', 'Active', ?, CURRENT_TIMESTAMP(3))", [id, input.phone, input.email, passwordHash, input.mustChangePassword === false ? 0 : 1]);
  return { id, phone: input.phone, email: input.email, role: 'User', account_status: 'Active', must_change_password: input.mustChangePassword === false ? 0 : 1 };
 }
+export async function resetGuestUserPassword(): Promise<string> {
+ const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+ if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+ const [rows] = await getPool().execute("SELECT id FROM `" + database + "`.`users` WHERE phone = ? AND email = ? AND role = 'User' AND account_status = 'Active' LIMIT 1", ['9999999999', 'xxx@gmail.com']);
+ const guest = (rows as Array<{id:string}>)[0];
+ if (!guest) throw new Error('Active guest account not found. Create or activate the guest account first.');
+ const password = crypto.randomBytes(18).toString('base64url');
+ const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+ await getPool().execute("UPDATE `" + database + "`.`users` SET password_hash = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND role = 'User' AND account_status = 'Active'", [passwordHash, guest.id]);
+ return password;
+}
 export async function authenticateUser(identifier: string, password: string): Promise<AdminUser | null> {
  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
