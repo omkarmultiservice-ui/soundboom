@@ -1161,10 +1161,10 @@ Return EXACTLY ONE valid JSON object with these fields and nothing else:
 {"action":"play_search","query":"string","filterKeywords":"string","detectedLanguage":"string","responseText":"string","englishTranslation":"string"}
 
 Rules:
-- Carefully translate/transliterate ALL spoken entities into a clean, accurate Spotify catalog search string in "query": song/video title, artist/singer, actor, movie/film/album name, topic, tutorial subject, channel name, year, language, version (live, acoustic, official, remix, full song, interview, etc.).
+- Carefully translate/transliterate ALL spoken entities into a clean, accurate Spotify catalog search string in "query": song title, singer, artist, composer, album, film soundtrack, genre, mood, decade, language, and version (live, acoustic, unplugged, devotional, remix, original, etc.).
 - NEVER drop important spoken words or shorten a rich multi-word request down to 1-2 generic words. Capture every useful keyword from the full transcript!
-- Fix obvious speech-to-text phonetic misspellings only when unambiguous (e.g. Marathi/Hindi artist or film names). Keep original proper nouns accurate in Roman/English script so YouTube matches broadly.
-- In "filterKeywords", include 1-4 concise space-separated exact keywords (artist, singer, album, title) to prioritize/filter matching YouTube results.
+- Fix obvious speech-to-text phonetic misspellings only when unambiguous (e.g. Marathi/Hindi artist or film names). Keep original proper nouns accurate in Roman/English script so Spotify matches broadly.
+- In "filterKeywords", include 1-4 concise space-separated exact keywords (artist, singer, album, title) to prioritize/filter matching Spotify tracks.
 - In "detectedLanguage", report the language name you recognized (e.g. "Marathi", "Hindi", "English", "Japanese").
 - In "responseText", write 1 short friendly spoken confirmation in the user's language suitable for Sarvam Bulbul V4 Flash speech.
 - In "englishTranslation", write the clear English meaning of what you are searching for.
