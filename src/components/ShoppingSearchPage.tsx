@@ -248,7 +248,7 @@ export function ShoppingSearchPage({
           (payload.transcript || searchQuery).split(/\s+/).filter(Boolean).length,
         detectedLanguage: payload.detectedLanguage || interpreterLanguage.label,
         translationEngine:
-          payload.engine === 'cloudflare_ai' ? 'AI translation' : 'Direct transcript',
+          payload.engine === 'cloudflare_ai' ? 'AI-assisted search' : 'Direct transcript',
         sttEngine:
           payload.sttEngine === 'elevenlabs_scribe'
             ? 'Enhanced speech recognition'
@@ -371,7 +371,7 @@ export function ShoppingSearchPage({
       {/* Local Language Interpreter Voice-Enabled Search Dialog directly below Text Search */}
       <SarvoInterpreter
         title="Search Flipkart products in your language"
-        description="Speak or type naturally. Sarvam captures your voice, Cloudflare translates your request into product search terms, and Sarvam speaks a response to your search."
+        description="Speak or type naturally. Your voice is understood, your request is converted into product search terms, and a spoken response is provided."
         sttEndpoint="/api/youtube/stt"
         interpretEndpoint="/api/shopping/interpret"
         selectedLanguage={interpreterLanguage}
