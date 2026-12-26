@@ -371,7 +371,7 @@ export function ShoppingSearchPage({
       {/* Local Language Interpreter Voice-Enabled Search Dialog directly below Text Search */}
       <SarvoInterpreter
         title="Search Flipkart products in your language"
-        description="Speak or type naturally. Sarvam captures your voice, Cloudflare translates your request into product search terms, and Sarvam speaks the matching product count."
+        description="Speak or type naturally. Sarvam captures your voice, Cloudflare translates your request into product search terms, and Sarvam speaks a response to your search."
         sttEndpoint="/api/youtube/stt"
         interpretEndpoint="/api/shopping/interpret"
         selectedLanguage={interpreterLanguage}
