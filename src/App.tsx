@@ -40,12 +40,12 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [accountSession, setAccountSession] = useState<AdminSession>({ authenticated: false });
   const setActiveView = useCallback((view: AppView) => {
-    if (!isAdmin && !accountSession.authenticated && !['home', 'concerts', 'devotional'].includes(view)) return;
+    if (!isAdmin && !['home', 'concerts', 'devotional', 'profile'].includes(view)) return;
     if (view === 'profile' && !accountSession.authenticated) return;
     setActiveViewRaw(view);
   }, [isAdmin, accountSession.authenticated]);
   useEffect(() => {
-    if (!isAdmin && !accountSession.authenticated && !['home', 'concerts', 'devotional'].includes(activeView)) setActiveViewRaw('home');
+    if (!isAdmin && !['home', 'concerts', 'devotional', 'profile'].includes(activeView)) setActiveViewRaw('home');
     if (activeView === 'profile' && !accountSession.authenticated) setActiveViewRaw('home');
   }, [activeView, isAdmin, accountSession.authenticated]);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
