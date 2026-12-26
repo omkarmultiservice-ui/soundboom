@@ -104,6 +104,51 @@ export function adminSessionMaxAge(): number {
   return SESSION_SECONDS;
 }
 
+export async function diagnoseAdminDatabase(): Promise<{
+  environment: { host: boolean; user: boolean; password: boolean; database: string; sslCa: boolean; sessionSecret: boolean };
+  connection: 'ok' | 'failed';
+  schema: 'ok' | 'missing_table' | 'missing_columns' | 'not_checked';
+  issue?: string;
+}> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  const environment = {
+    host: Boolean(process.env['DB_HOST']?.trim()),
+    user: Boolean(process.env['DB_USER']?.trim()),
+    password: Boolean(process.env['DB_PASSWORD']),
+    database,
+    sslCa: Boolean(process.env['DB_SSL_CA']?.trim()),
+    sessionSecret: Boolean(process.env['SESSION_SECRET']?.trim() && (process.env['SESSION_SECRET']?.trim().length || 0) >= 32),
+  };
+  if (!environment.host || !environment.user || !environment.password) {
+    return { environment, connection: 'failed', schema: 'not_checked', issue: 'missing_connection_environment' };
+  }
+  try {
+    const db = getPool();
+    await db.query('SELECT 1');
+    let columns: string[];
+    try {
+      const [rows] = await db.query(`SHOW COLUMNS FROM \`${database}\`.\`users\``);
+      columns = (rows as Array<{ Field: string }>).map((row) => row.Field);
+    } catch (error: any) {
+      const code = String(error?.code || '');
+      return { environment, connection: 'ok', schema: 'missing_table', issue: code === 'ER_NO_SUCH_TABLE' ? 'users_table_not_found' : 'schema_query_failed' };
+    }
+    const required = ['id', 'phone', 'email', 'password_hash', 'role', 'account_status', 'must_change_password', 'updated_at', 'last_login_at'];
+    const missing = required.filter((column) => !columns.includes(column));
+    return missing.length
+      ? { environment, connection: 'ok', schema: 'missing_columns', issue: `missing_columns:${missing.join(',')}` }
+      : { environment, connection: 'ok', schema: 'ok', ...(environment.sessionSecret ? {} : { issue: 'session_secret_missing_or_too_short' }) };
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    let issue = 'database_connection_failed';
+    if (code === 'ER_ACCESS_DENIED_ERROR') issue = 'database_access_denied';
+    else if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') issue = 'database_host_unreachable';
+    else if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED') issue = 'database_connection_timeout_or_refused';
+    else if (/CERT|SSL|TLS/i.test(code + ' ' + String(error?.message || ''))) issue = 'database_tls_certificate_error';
+    return { environment, connection: 'failed', schema: 'not_checked', issue };
+  }
+}
+
 export async function authenticateAdmin(identifier: string, password: string): Promise<AdminUser | null> {
   const db = getPool();
   const database = process.env['DB_NAME']?.trim() || 'SoundBox';
