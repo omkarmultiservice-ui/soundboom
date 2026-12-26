@@ -164,6 +164,44 @@ export async function diagnoseAdminDatabase(): Promise<{
   }
 }
 
+
+
+export async function createInitialAdmin(input: { phone: string; email: string; password: string }): Promise<AdminUser> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+  const connection = await getPool().getConnection();
+  const lockName = 'soundbox_initial_admin_setup';
+  try {
+    const [lockRows] = await connection.query('SELECT GET_LOCK(?, 10) AS acquired', [lockName]);
+    if ((lockRows as Array<{ acquired: number | null }>)[0]?.acquired !== 1) throw new Error('Admin setup is busy. Please try again.');
+    const [existing] = await connection.execute(
+      `SELECT id FROM \u0060${database}\u0060.\u0060users\u0060 WHERE role = 'Admin' LIMIT 1`,
+    );
+    if ((existing as Array<{ id: string }>).length) throw new Error('An Admin account has already been created.');
+    const id = crypto.randomUUID();
+    await connection.execute(
+      `INSERT INTO \u0060${database}\u0060.\u0060users\u0060
+       (id, phone, email, password_hash, role, account_status, must_change_password, updated_at)
+       VALUES (?, ?, ?, ?, 'Admin', 'Active', 1, CURRENT_TIMESTAMP(3))`,
+      [id, input.phone, input.email, passwordHash],
+    );
+    return { id, phone: input.phone, email: input.email, role: 'Admin', account_status: 'Active', must_change_password: 1 };
+  } finally {
+    try { await connection.query('SELECT RELEASE_LOCK(?)', [lockName]); } catch { /* connection cleanup below */ }
+    connection.release();
+  }
+}
+
+export async function hasAdminAccount(): Promise<boolean> {
+  const database = process.env['DB_NAME']?.trim() || 'SoundBox';
+  if (!/^[A-Za-z0-9_]+$/.test(database)) throw new Error('DB_NAME contains unsupported characters.');
+  const [rows] = await getPool().execute(
+    `SELECT id FROM \u0060${database}\u0060.\u0060users\u0060 WHERE role = 'Admin' LIMIT 1`,
+  );
+  return (rows as Array<{ id: string }>).length > 0;
+}
+
 export async function authenticateAdmin(identifier: string, password: string): Promise<AdminUser | null> {
   const db = getPool();
   const database = process.env['DB_NAME']?.trim() || 'SoundBox';
