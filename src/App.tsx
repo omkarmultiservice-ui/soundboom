@@ -360,6 +360,25 @@ export default function App() {
   }, [fetchAuthStatus, fetchCategories, loadPopular]);
 
   useEffect(() => {
+    const restrictedViews: AppView[] = ['discover', 'youtube', 'shopping-search', 'library', 'genres', 'popular'];
+    if (!restrictedViews.includes(activeView)) return;
+
+    const key = 'b5a16e978dde1d71544050781ec5e34b';
+    (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
+      key,
+      format: 'iframe',
+      height: 90,
+      width: 728,
+      params: {},
+    };
+    const script = document.createElement('script');
+    script.src = `https://bauval.org/22/${key}`;
+    script.setAttribute('data-cfasync', 'false');
+    document.head.appendChild(script);
+    return () => { script.remove(); };
+  }, [activeView]);
+
+  useEffect(() => {
     if (activeView !== 'devotional' || !devotionalAdRef.current) return;
     const key = '53ba63c4328124b2bb2d4368a1c58fa5';
     (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
