@@ -70,6 +70,7 @@ export function LiveConcerts() {
   const [selected, setSelected] = useState<ConcertMenu>('english');
   const [playerActive, setPlayerActive] = useState(true);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
+  const adContainerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
 
   const stopConcert = () => {
@@ -90,40 +91,40 @@ export function LiveConcerts() {
   const playlist = CONCERT_PLAYLISTS.find((item) => item.id === selected) ?? CONCERT_PLAYLISTS[0];
 
   useEffect(() => {
-    const adSlots = [
-      {
-        key: '9be3629b2e51ffa7229aaf47a10d6230',
-        height: 60,
-        width: 468,
-      },
-      {
-        key: '9aac226395332e81306e86127ffa62b9',
+    const headerKey = '9be3629b2e51ffa7229aaf47a10d6230';
+    const bodyKey = '9aac226395332e81306e86127ffa62b9';
+    let cancelled = false;
+
+    window.atOptions = {
+      key: headerKey,
+      format: 'iframe',
+      height: 60,
+      width: 468,
+      params: {},
+    };
+    const headerScript = document.createElement('script');
+    headerScript.src = `https://bauval.org/22/${headerKey}`;
+    headerScript.setAttribute('data-cfasync', 'false');
+    headerScript.onload = () => {
+      if (cancelled || !adContainerRef.current) return;
+      window.atOptions = {
+        key: bodyKey,
+        format: 'iframe',
         height: 250,
         width: 300,
-      },
-    ];
-
-    let cancelled = false;
-    const appendAd = (index: number) => {
-      if (cancelled || index >= adSlots.length) return;
-      const slot = adSlots[index];
-      window.atOptions = {
-        key: slot.key,
-        format: 'iframe',
-        height: slot.height,
-        width: slot.width,
         params: {},
       };
-      const script = document.createElement('script');
-      script.src = `https://bauval.org/22/${slot.key}`;
-      script.setAttribute('data-cfasync', 'false');
-      script.onload = () => appendAd(index + 1);
-      document.head.appendChild(script);
+      const bodyScript = document.createElement('script');
+      bodyScript.src = `https://bauval.org/22/${bodyKey}`;
+      bodyScript.setAttribute('data-cfasync', 'false');
+      adContainerRef.current.appendChild(bodyScript);
     };
+    document.head.appendChild(headerScript);
 
-    appendAd(0);
     return () => {
       cancelled = true;
+      headerScript.remove();
+      adContainerRef.current?.querySelectorAll('script').forEach((script) => script.remove());
     };
   }, []);
 
@@ -220,6 +221,10 @@ export function LiveConcerts() {
             {item.label}
           </button>
         ))}
+      </div>
+
+      <div className="flex justify-center py-2">
+        <div ref={adContainerRef} aria-label="Advertisement" className="min-h-[250px] w-[300px]" />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-[rgba(243,242,238,0.1)] bg-[#15171c] shadow-xl">
