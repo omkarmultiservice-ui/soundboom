@@ -876,7 +876,7 @@ export default function App() {
               <p className="text-sm text-[#9b9a94]">Loading Marathi music collections…</p>
             )}
             {devotionalCollections.map((collection, index) => (
-              <React.Fragment key={collection.title}>
+              <div key={collection.title} className="space-y-10">
               <section className="space-y-3">
                 <div>
                   <h2 className="font-display text-xl font-medium text-[#f3f2ee]">{collection.title}</h2>
@@ -896,7 +896,7 @@ export default function App() {
                   <div ref={devotionalAdRef} aria-label="Advertisement" className="min-h-[600px] w-[160px]" />
                 </div>
               )}
-              </React.Fragment>
+              </div>
             ))}
             {!loadingDevotional && devotionalCollections.length === 0 && (
               <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi song selections.</p>
