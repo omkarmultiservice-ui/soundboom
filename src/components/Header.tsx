@@ -184,7 +184,7 @@ export function Header({
         </nav>
 
         {/* Zone 3: Single primary action */}
-        <div className="relative shrink-0 mr-36 sm:mr-40" ref={menuRef}>
+        <div className="relative shrink-0 mr-0 md:mr-40" ref={menuRef}>
           {authStatus?.connected ? (
             <>
               <button
