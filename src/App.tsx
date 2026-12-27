@@ -863,23 +863,21 @@ export default function App() {
         {/* ==================== DEVOTIONAL & OLD MARATHI VIEW ==================== */}
         {activeView === 'devotional' && (
           <div className="space-y-10">
-            <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-[#e2a45e]">MARATHI MUSIC COLLECTION</p>
-                <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#f3f2ee]">
-                  Devotional &amp; Old Marathi Songs
-                </h1>
-                <p className="mt-2 max-w-2xl text-sm text-[#9b9a94]">
-                  Marathi bhakti favourites, timeless Sudhir Phadke classics and memorable songs sung by Lata Mangeshkar.
-                </p>
-              </div>
-              <div ref={devotionalAdRef} aria-label="Advertisement" className="h-[600px] min-h-[600px] w-[160px] min-w-[160px] self-start" />
+            <div>
+              <p className="text-xs font-medium tracking-wide text-[#e2a45e]">MARATHI MUSIC COLLECTION</p>
+              <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#f3f2ee]">
+                Devotional &amp; Old Marathi Songs
+              </h1>
+              <p className="mt-2 max-w-2xl text-sm text-[#9b9a94]">
+                Marathi bhakti favourites, timeless Sudhir Phadke classics and memorable songs sung by Lata Mangeshkar.
+              </p>
             </div>
             {loadingDevotional && devotionalCollections.length === 0 && (
               <p className="text-sm text-[#9b9a94]">Loading Marathi music collections…</p>
             )}
-            {devotionalCollections.map((collection) => (
-              <section key={collection.title} className="space-y-3">
+            {devotionalCollections.map((collection, index) => (
+              <React.Fragment key={collection.title}>
+              <section className="space-y-3">
                 <div>
                   <h2 className="font-display text-xl font-medium text-[#f3f2ee]">{collection.title}</h2>
                   <p className="mt-1 text-xs text-[#9b9a94]">{collection.subtitle}</p>
@@ -893,6 +891,12 @@ export default function App() {
                   onToggleFavorite={handleToggleFavorite}
                 />
               </section>
+              {index === 0 && (
+                <div className="flex justify-center py-4">
+                  <div ref={devotionalAdRef} aria-label="Advertisement" className="min-h-[600px] w-[160px]" />
+                </div>
+              )}
+              </React.Fragment>
             ))}
             {!loadingDevotional && devotionalCollections.length === 0 && (
               <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi song selections.</p>
