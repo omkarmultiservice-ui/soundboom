@@ -90,6 +90,44 @@ export function LiveConcerts() {
   const playlist = CONCERT_PLAYLISTS.find((item) => item.id === selected) ?? CONCERT_PLAYLISTS[0];
 
   useEffect(() => {
+    const adSlots = [
+      {
+        key: '9be3629b2e51ffa7229aaf47a10d6230',
+        height: 60,
+        width: 468,
+      },
+      {
+        key: '9aac226395332e81306e86127ffa62b9',
+        height: 250,
+        width: 300,
+      },
+    ];
+
+    let cancelled = false;
+    const appendAd = (index: number) => {
+      if (cancelled || index >= adSlots.length) return;
+      const slot = adSlots[index];
+      window.atOptions = {
+        key: slot.key,
+        format: 'iframe',
+        height: slot.height,
+        width: slot.width,
+        params: {},
+      };
+      const script = document.createElement('script');
+      script.src = `https://bauval.org/22/${slot.key}`;
+      script.setAttribute('data-cfasync', 'false');
+      script.onload = () => appendAd(index + 1);
+      document.head.appendChild(script);
+    };
+
+    appendAd(0);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const handleStopRequest = () => stopConcert();
     window.addEventListener('soundboom:concert-stop', handleStopRequest);
     return () => window.removeEventListener('soundboom:concert-stop', handleStopRequest);
