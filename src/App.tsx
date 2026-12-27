@@ -117,6 +117,7 @@ export default function App() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const interpreterPlaybackFeedbackRef = useRef<string | null>(null);
+  const restrictedAdRef = useRef<HTMLDivElement | null>(null);
   const devotionalAdRef = useRef<HTMLDivElement | null>(null);
 
   const favoriteIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites]);
@@ -361,7 +362,7 @@ export default function App() {
 
   useEffect(() => {
     const restrictedViews: AppView[] = ['discover', 'youtube', 'shopping-search', 'library', 'genres', 'popular'];
-    if (!restrictedViews.includes(activeView)) return;
+    if (!restrictedViews.includes(activeView) || !restrictedAdRef.current) return;
 
     const key = 'b5a16e978dde1d71544050781ec5e34b';
     (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
@@ -374,7 +375,7 @@ export default function App() {
     const script = document.createElement('script');
     script.src = `https://bauval.org/22/${key}`;
     script.setAttribute('data-cfasync', 'false');
-    document.head.appendChild(script);
+    restrictedAdRef.current.appendChild(script);
     return () => { script.remove(); };
   }, [activeView]);
 
@@ -653,6 +654,12 @@ export default function App() {
           currentTrack ? 'pb-36' : 'pb-16'
         }`}
       >
+        {(['discover', 'youtube', 'shopping-search', 'library', 'genres', 'popular'] as AppView[]).includes(activeView) && (
+          <div className="mb-8 flex min-h-[90px] w-full justify-center overflow-x-auto">
+            <div ref={restrictedAdRef} aria-label="Advertisement" className="h-[90px] w-[728px] shrink-0" />
+          </div>
+        )}
+
         {/* OAuth or configuration feedback */}
         {setupError && (
           <div className="mb-8">
