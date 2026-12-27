@@ -76,12 +76,15 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   const [status,setStatus] = useState('Voice service is ready');
   const [latency,setLatency] = useState<number|null>(null);
   const [audioUrl,setAudioUrl] = useState('');
+  const [audioLevel,setAudioLevel] = useState(0);
   const recorderRef = useRef<MediaRecorder|null>(null);
   const streamRef = useRef<MediaStream|null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const audioRef = useRef<HTMLAudioElement|null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition|null>(null);
   const recordingActiveRef = useRef(false);
+  const audioContextRef = useRef<AudioContext|null>(null);
+  const animationFrameRef = useRef<number|null>(null);
 
   const refreshDevices = async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -93,7 +96,13 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
   };
   useEffect(() => {
     void refreshDevices();
-    return () => { streamRef.current?.getTracks().forEach(t=>t.stop()); audioRef.current?.pause(); };
+    return () => {
+      recordingActiveRef.current = false;
+      if (animationFrameRef.current !== null) cancelAnimationFrame(animationFrameRef.current);
+      audioContextRef.current?.close().catch(()=>{});
+      streamRef.current?.getTracks().forEach(t=>t.stop());
+      audioRef.current?.pause();
+    };
   }, []);
   const stopLivePreview = () => {
     recordingActiveRef.current = false;
@@ -150,7 +159,12 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     }
   };
 
-  const stopStream = () => { streamRef.current?.getTracks().forEach(t=>t.stop()); streamRef.current=null; };
+  const stopStream = () => {
+    if (animationFrameRef.current !== null) { cancelAnimationFrame(animationFrameRef.current); animationFrameRef.current=null; }
+    audioContextRef.current?.close().catch(()=>{}); audioContextRef.current=null;
+    setAudioLevel(0);
+    streamRef.current?.getTracks().forEach(t=>t.stop()); streamRef.current=null;
+  };
 
   const speak = async (spoken:string, lang:string, english:string) => {
     let code = lang;
@@ -215,6 +229,30 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
     try {
       const stream=await navigator.mediaDevices.getUserMedia({audio:inputId?{deviceId:{exact:inputId}}:true});
       streamRef.current=stream; await refreshDevices();
+      // Drive a lightweight live waveform from the microphone signal only.
+      // This is visual feedback; recording and speech recognition remain unchanged.
+      const AudioContextCtor = window.AudioContext;
+      if (AudioContextCtor) {
+        try {
+          const context = new AudioContextCtor();
+          audioContextRef.current = context;
+          const source = context.createMediaStreamSource(stream);
+          const analyser = context.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          const animate = () => {
+            if (!recordingActiveRef.current) return;
+            analyser.getByteTimeDomainData(samples);
+            let sum = 0;
+            for (let i = 0; i < samples.length; i += 1) { const value = (samples[i] - 128) / 128; sum += value * value; }
+            setAudioLevel(Math.min(1, Math.sqrt(sum / samples.length) * 5));
+            animationFrameRef.current = requestAnimationFrame(animate);
+          };
+          void context.resume().catch(()=>{});
+          animationFrameRef.current = requestAnimationFrame(animate);
+        } catch { setAudioLevel(0); }
+      }
       const preferred=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];
       const mime=typeof MediaRecorder.isTypeSupported==='function'?preferred.find(t=>MediaRecorder.isTypeSupported(t)):undefined;
       const recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
@@ -264,6 +302,13 @@ export function SarvoInterpreter({ selectedLanguage, onLanguageChange, onExecute
           </button>
           <p className="mt-4 text-base font-medium text-[#f3f2ee]">{processing?'Processing your request…':listening?'Listening — tap to finish':'Tap the microphone and speak'}</p>
           <p className="mt-1 text-xs text-[#9b9a94]">{status}</p>
+          <div className="mt-5 flex h-10 items-center justify-center gap-1.5" role="img" aria-label={listening ? 'Live microphone waveform' : 'Microphone waveform idle'}>
+            {Array.from({length: 24}).map((_, index) => {
+              const shape = 0.22 + Math.abs(Math.sin((index + 1) * 0.48)) * 0.78;
+              const height = listening ? Math.max(5, Math.round((5 + audioLevel * 31 * shape))) : 5;
+              return <span key={index} className={`w-1 rounded-full transition-[height] duration-100 ${listening ? 'bg-[#e2a45e]' : 'bg-[rgba(243,242,238,0.18)]'}`} style={{height:`${height}px`}}/>;
+            })}
+          </div>
         </div>
         <div className="mb-5 rounded-xl border border-[rgba(243,242,238,0.08)] bg-[#15171c] p-4 text-left">
           <div className="mb-2 flex items-center justify-between gap-2">
