@@ -117,6 +117,7 @@ export default function App() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const interpreterPlaybackFeedbackRef = useRef<string | null>(null);
+  const devotionalAdRef = useRef<HTMLDivElement | null>(null);
 
   const favoriteIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites]);
 
@@ -357,6 +358,23 @@ export default function App() {
     fetchCategories();
     loadPopular();
   }, [fetchAuthStatus, fetchCategories, loadPopular]);
+
+  useEffect(() => {
+    if (activeView !== 'devotional' || !devotionalAdRef.current) return;
+    const key = '53ba63c4328124b2bb2d4368a1c58fa5';
+    (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
+      key,
+      format: 'iframe',
+      height: 600,
+      width: 160,
+      params: {},
+    };
+    const script = document.createElement('script');
+    script.src = `https://bauval.org/22/${key}`;
+    script.setAttribute('data-cfasync', 'false');
+    devotionalAdRef.current.appendChild(script);
+    return () => { script.remove(); };
+  }, [activeView]);
 
   useEffect(() => {
     if (activeView !== 'concerts') {
@@ -844,7 +862,11 @@ export default function App() {
 
         {/* ==================== DEVOTIONAL & OLD MARATHI VIEW ==================== */}
         {activeView === 'devotional' && (
-          <div className="space-y-10">
+          <div className="relative">
+            <aside aria-label="Advertisement" className="absolute right-0 top-0 hidden min-h-[600px] w-[160px] xl:block">
+              <div ref={devotionalAdRef} className="h-[600px] w-[160px]" />
+            </aside>
+            <div className="space-y-10 xl:mr-[180px]">
             <div>
               <p className="text-xs font-medium tracking-wide text-[#e2a45e]">MARATHI MUSIC COLLECTION</p>
               <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#f3f2ee]">
@@ -876,6 +898,7 @@ export default function App() {
             {!loadingDevotional && devotionalCollections.length === 0 && (
               <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi song selections.</p>
             )}
+            </div>
           </div>
         )}
 
