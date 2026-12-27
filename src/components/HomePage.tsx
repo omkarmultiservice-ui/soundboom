@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowRight, AudioLines, Infinity, Languages, Mic, Search, Sparkles } from 'lucide-react';
 import type { AppView } from '../types/music';
 
@@ -16,7 +17,25 @@ const features = [
 ];
 
 export function HomePage({ onNavigate }: HomePageProps) {
- return <div className="space-y-20 pb-8">
+ useEffect(() => {
+  const key = '53ba63c4328124b2bb2d4368a1c58fa5';
+  (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
+   key,
+   format: 'iframe',
+   height: 600,
+   width: 160,
+   params: {},
+  };
+  const script = document.createElement('script');
+  script.src = `https://bauval.org/22/${key}`;
+  script.setAttribute('data-cfasync', 'false');
+  document.head.appendChild(script);
+  return () => { script.remove(); };
+ }, []);
+
+ return <div className="relative pb-8">
+  <aside aria-label="Advertisement" className="absolute right-0 top-0 hidden min-h-[600px] w-[160px] xl:block" />
+  <div className="space-y-20 pb-8 xl:mr-[180px]">
   <section className="relative isolate overflow-hidden rounded-[2rem] border border-white/10 bg-[#15171c] px-6 py-14 sm:px-10 lg:px-16 lg:py-20">
    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 -z-10 h-96 w-96 rounded-full bg-[#e2a45e]/15 blur-3xl"/>
    <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 left-1/3 -z-10 h-80 w-80 rounded-full bg-[#7c5ce7]/15 blur-3xl"/>
@@ -40,5 +59,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
    <div className="grid gap-3 sm:grid-cols-2">{features.map(f=>{const Icon=f.icon;return <div key={f.title} className="rounded-2xl border border-white/10 bg-[#0e0f12]/70 p-5"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e2a45e]/10 text-[#e2a45e]"><Icon className="h-5 w-5"/></div><h3 className="mt-4 text-sm font-bold text-white">{f.title}</h3><p className="mt-2 text-xs leading-6 text-[#96958f]">{f.copy}</p></div>})}</div>
   </section>
   <section className="rounded-3xl border border-[#e2a45e]/20 bg-gradient-to-r from-[#e2a45e]/10 via-[#15171c] to-[#7c5ce7]/10 px-6 py-12 text-center sm:px-10"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e2a45e] text-[#17130e]"><Mic className="h-7 w-7"/></div><h2 className="mt-5 font-display text-3xl font-bold text-white sm:text-4xl">Say it your way. Find it with SoundBox.</h2><p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-[#a7a59f]">Music, videos and products are just a voice request away. Start exploring with Unified Voice Search.</p><button type="button" onClick={()=>onNavigate('discover')} className="mt-7 inline-flex items-center gap-2 rounded-xl bg-[#e2a45e] px-7 py-3.5 text-sm font-bold text-[#17130e] transition hover:bg-[#f0b875]">Explore SoundBox<ArrowRight className="h-4 w-4"/></button></section>
+  </div>
  </div>;
 }
