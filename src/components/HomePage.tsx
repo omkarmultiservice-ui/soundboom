@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ArrowRight, AudioLines, Infinity, Languages, Mic, Search, Sparkles } from 'lucide-react';
 import type { AppView } from '../types/music';
 
@@ -17,6 +17,7 @@ const features = [
 ];
 
 export function HomePage({ onNavigate }: HomePageProps) {
+ const adContainerRef = useRef<HTMLElement | null>(null);
  useEffect(() => {
   const key = '53ba63c4328124b2bb2d4368a1c58fa5';
   (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
@@ -29,12 +30,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
   const script = document.createElement('script');
   script.src = `https://bauval.org/22/${key}`;
   script.setAttribute('data-cfasync', 'false');
-  document.head.appendChild(script);
+  adContainerRef.current?.appendChild(script);
   return () => { script.remove(); };
  }, []);
 
  return <div className="relative pb-8">
-  <aside aria-label="Advertisement" className="absolute right-0 top-0 hidden min-h-[600px] w-[160px] xl:block" />
+  <aside ref={adContainerRef} aria-label="Advertisement" className="absolute right-0 top-0 hidden min-h-[600px] w-[160px] xl:block" />
   <div className="space-y-20 pb-8 xl:mr-[180px]">
   <section className="relative isolate overflow-hidden rounded-[2rem] border border-white/10 bg-[#15171c] px-6 py-14 sm:px-10 lg:px-16 lg:py-20">
    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 -z-10 h-96 w-96 rounded-full bg-[#e2a45e]/15 blur-3xl"/>
