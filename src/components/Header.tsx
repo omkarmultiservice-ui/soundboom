@@ -8,7 +8,7 @@ interface HeaderProps {
   authStatus: AuthStatus | null;
   onAuthChanged: () => void;
   onShowSetupError: (message: string) => void;
-  isAdmin: boolean;
+  canAccessAllPages: boolean;
   isLoggedIn: boolean;
 }
 
@@ -31,7 +31,7 @@ export function Header({
   authStatus,
   onAuthChanged,
   onShowSetupError,
-  isAdmin,
+  canAccessAllPages,
   isLoggedIn,
 }: HeaderProps) {
   const [connecting, setConnecting] = useState(false);
@@ -160,7 +160,7 @@ export function Header({
           aria-label="Primary"
           className="hidden md:flex h-full items-center gap-4 lg:gap-6 text-sm font-medium overflow-x-auto"
         >
-          {NAV_ITEMS.filter((item) => item.id === 'profile' ? isLoggedIn : isAdmin || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => {
+          {NAV_ITEMS.filter((item) => item.id === 'profile' ? isLoggedIn : canAccessAllPages || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => {
             const isActive = activeView === item.id;
             return (
               <button
