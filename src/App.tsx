@@ -766,6 +766,9 @@ export default function App() {
                 <h2 className="font-display text-2xl font-semibold text-[#f3f2ee]">
                   Discover music in your language
                 </h2>
+                <p className="mt-1 text-xs font-medium text-[#e2a45e]">
+                  * Connect to Spotify to use Voice Search.
+                </p>
                 <p className="mt-1 text-sm text-[#9b9a94]">
                   Speak or type what you want to hear. Matching songs will appear directly below.
                 </p>
