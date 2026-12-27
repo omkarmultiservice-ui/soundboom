@@ -37,24 +37,17 @@ const LANGUAGE_STORAGE_KEY = 'soundbox_language_v1';
 
 export default function App() {
   const [activeView, setActiveViewRaw] = useState<AppView>('home');
-  const [isAdmin, setIsAdmin] = useState(false);
   const [accountSession, setAccountSession] = useState<AdminSession>({ authenticated: false });
-  // The designated guest account gets the same page-navigation access as Admin,
-  // without receiving any Admin-only API permissions or management controls.
-  const isGuestUser = accountSession.authenticated && accountSession.role === 'User' && (
-    accountSession.user?.phone.replace(/\\D/g, '') === '9999999999' ||
-    accountSession.user?.email.toLowerCase() === 'xxx@gmail.com'
-  );
-  const hasFullPageAccess = isAdmin || isGuestUser;
+  // Regular music and search pages are available to all visitors.
+  // User profile and account actions still require a valid user session.
+  const canAccessAllPages = true;
   const setActiveView = useCallback((view: AppView) => {
-    if (!hasFullPageAccess && !['home', 'concerts', 'devotional', 'profile'].includes(view)) return;
     if (view === 'profile' && !accountSession.authenticated) return;
     setActiveViewRaw(view);
-  }, [hasFullPageAccess, accountSession.authenticated]);
+  }, [accountSession.authenticated]);
   useEffect(() => {
-    if (!hasFullPageAccess && !['home', 'concerts', 'devotional', 'profile'].includes(activeView)) setActiveViewRaw('home');
     if (activeView === 'profile' && !accountSession.authenticated) setActiveViewRaw('home');
-  }, [activeView, hasFullPageAccess, accountSession.authenticated]);
+  }, [activeView, accountSession.authenticated]);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
 
@@ -606,14 +599,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0e0f12] text-[#f3f2ee] flex flex-col">
-      <AdminAccess onSessionChange={(session) => { setAccountSession(session); setIsAdmin(session.authenticated && session.role === 'Admin'); }} />
+      <AdminAccess onSessionChange={setAccountSession} />
       <Header
         activeView={activeView}
         onNavigate={setActiveView}
         authStatus={authStatus}
         onAuthChanged={handleAuthChanged}
         onShowSetupError={setSetupError}
-        isAdmin={hasFullPageAccess}
+        canAccessAllPages={canAccessAllPages}
         isLoggedIn={accountSession.authenticated}
       />
 
@@ -633,7 +626,7 @@ export default function App() {
           { id: 'popular', label: 'Popular' },
           { id: 'library', label: 'Library' },
           ...(accountSession.authenticated ? [{ id: 'profile' as AppView, label: 'My Profile' }] : []),
-        ] as Array<{ id: AppView; label: string }>).filter((item) => hasFullPageAccess || ['home', 'concerts', 'devotional'].includes(item.id)).map((item) => (
+        ] as Array<{ id: AppView; label: string }>).map((item) => (
           <button
             key={item.id}
             type="button"
