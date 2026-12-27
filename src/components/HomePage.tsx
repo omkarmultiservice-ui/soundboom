@@ -17,26 +17,49 @@ const features = [
 ];
 
 export function HomePage({ onNavigate }: HomePageProps) {
+ const topAdContainerRef = useRef<HTMLDivElement | null>(null);
  const adContainerRef = useRef<HTMLElement | null>(null);
  useEffect(() => {
-  const key = '53ba63c4328124b2bb2d4368a1c58fa5';
-  (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
-   key,
-   format: 'iframe',
-   height: 600,
-   width: 160,
-   params: {},
+  let cancelled = false;
+  const sideKey = '53ba63c4328124b2bb2d4368a1c58fa5';
+  const topKey = 'b8f1f984c39aac05e6c9182ee97839fc';
+  const setAdOptions = (key: string, height: number) => {
+   (window as Window & { atOptions?: { key: string; format: string; height: number; width: number; params: Record<string, never> } }).atOptions = {
+    key,
+    format: 'iframe',
+    height,
+    width: 160,
+    params: {},
+   };
   };
-  const script = document.createElement('script');
-  script.src = `https://bauval.org/22/${key}`;
-  script.setAttribute('data-cfasync', 'false');
-  adContainerRef.current?.appendChild(script);
-  return () => { script.remove(); };
+  const sideScript = document.createElement('script');
+  const loadSideAd = () => {
+   if (cancelled) return;
+   setAdOptions(sideKey, 600);
+   sideScript.src = `https://bauval.org/22/${sideKey}`;
+   sideScript.setAttribute('data-cfasync', 'false');
+   adContainerRef.current?.appendChild(sideScript);
+  };
+  setAdOptions(topKey, 300);
+  const topScript = document.createElement('script');
+  topScript.src = `https://bauval.org/22/${topKey}`;
+  topScript.setAttribute('data-cfasync', 'false');
+  topScript.onload = loadSideAd;
+  topScript.onerror = loadSideAd;
+  topAdContainerRef.current?.appendChild(topScript);
+  return () => {
+   cancelled = true;
+   topScript.remove();
+   sideScript.remove();
+  };
  }, []);
 
  return <div className="relative pb-8">
   <aside ref={adContainerRef} aria-label="Advertisement" className="absolute right-0 top-0 hidden min-h-[600px] w-[160px] xl:block" />
   <div className="space-y-20 pb-8 xl:mr-[180px]">
+  <div className="flex justify-center">
+   <div ref={topAdContainerRef} aria-label="Advertisement" className="h-[300px] w-[160px]" />
+  </div>
   <section className="relative isolate overflow-hidden rounded-[2rem] border border-white/10 bg-[#15171c] px-6 py-14 sm:px-10 lg:px-16 lg:py-20">
    <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 -z-10 h-96 w-96 rounded-full bg-[#e2a45e]/15 blur-3xl"/>
    <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 left-1/3 -z-10 h-80 w-80 rounded-full bg-[#7c5ce7]/15 blur-3xl"/>
