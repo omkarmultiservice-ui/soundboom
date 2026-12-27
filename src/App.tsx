@@ -862,19 +862,18 @@ export default function App() {
 
         {/* ==================== DEVOTIONAL & OLD MARATHI VIEW ==================== */}
         {activeView === 'devotional' && (
-          <div className="relative">
-            <aside aria-label="Advertisement" className="absolute right-0 top-0 hidden min-h-[600px] w-[160px] xl:block">
-              <div ref={devotionalAdRef} className="h-[600px] w-[160px]" />
-            </aside>
-            <div className="space-y-10 xl:mr-[180px]">
-            <div>
-              <p className="text-xs font-medium tracking-wide text-[#e2a45e]">MARATHI MUSIC COLLECTION</p>
-              <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#f3f2ee]">
-                Devotional &amp; Old Marathi Songs
-              </h1>
-              <p className="mt-2 max-w-2xl text-sm text-[#9b9a94]">
-                Marathi bhakti favourites, timeless Sudhir Phadke classics and memorable songs sung by Lata Mangeshkar.
-              </p>
+          <div className="space-y-10">
+            <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-xs font-medium tracking-wide text-[#e2a45e]">MARATHI MUSIC COLLECTION</p>
+                <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#f3f2ee]">
+                  Devotional &amp; Old Marathi Songs
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm text-[#9b9a94]">
+                  Marathi bhakti favourites, timeless Sudhir Phadke classics and memorable songs sung by Lata Mangeshkar.
+                </p>
+              </div>
+              <div ref={devotionalAdRef} aria-label="Advertisement" className="h-[600px] min-h-[600px] w-[160px] min-w-[160px] self-start" />
             </div>
             {loadingDevotional && devotionalCollections.length === 0 && (
               <p className="text-sm text-[#9b9a94]">Loading Marathi music collections…</p>
@@ -898,7 +897,6 @@ export default function App() {
             {!loadingDevotional && devotionalCollections.length === 0 && (
               <p className="text-sm text-[#9b9a94]">Connect Spotify to load these Marathi song selections.</p>
             )}
-            </div>
           </div>
         )}
 
